@@ -14,7 +14,7 @@
     {
       "binding": "DB",
       "database_name": "dennyieat-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "fc56f50e-e81d-4ccd-873d-267d19becfdc",
     },
   ],
   // "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "dennyieat-images" }],
