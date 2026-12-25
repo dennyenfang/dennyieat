@@ -122,6 +122,7 @@ export default {
       ).results;
       return json({
         admin,
+        photos: !!e.PHOTOS,
         rows: rows.map(({ data, ...r }) => ({ ...JSON.parse(data), ...r })),
       });
     }
@@ -183,6 +184,7 @@ export default {
       }
       if (old) data.photo = JSON.parse(old.data).photo;
       if (b.image) {
+        if (!e.PHOTOS) return fail("尚未啟用圖片儲存", 503);
         const bytes = Uint8Array.from(atob(b.image), (c) => c.charCodeAt(0));
         if (bytes[0] !== 255 || bytes[1] !== 216 || !b.license) return fail();
         data.photo = crypto.randomUUID();

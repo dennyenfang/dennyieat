@@ -9,9 +9,9 @@ Node 24 執行 npm ci。建立不納入 Git 的 .dev.vars，分別設定 PASSCOD
 ## 正式部署
 
 1. 使用 Wrangler 登入，確認帳戶、iproom.com 網域、DNS、額度以及既有同名資源。
-2. 建立 dennyieat-db 和 dennyieat-images，將 wrangler.jsonc 的全零識別碼換成實際 D1 ID。不同環境請分開配置。
+2. 設定檔目前綁定正式 dennyieat-db，尚未開通 R2。建立 dennyieat-images 後取消 r2_buckets 註解。不同環境請分開配置。
 3. 執行 npx wrangler d1 migrations apply dennyieat-db --remote。僅在新資料庫執行一次私有的初始資料 SQL。
-4. 正式 PASSCODE、ADMIN_USER、ADMIN_PASSWORD 透過 Wrangler secrets 設定。切勿沿用測試值。執行 npm run deploy。
+4. 正式 PASSCODE、ADMIN_USER、ADMIN_PASSWORD 透過 Wrangler secrets 設定。切勿沿用測試值。執行 npm run deploy。確認網域屬於同帳戶後，取消 routes 註解並重新部署。
 5. 驗證 HTTPS、未登入讀取回應 401、分享通關、後台與照片權限。
 
 ## 測試版範圍

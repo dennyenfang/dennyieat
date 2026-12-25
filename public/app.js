@@ -247,7 +247,7 @@ function editor(r = {}, item) {
       "",
     )}</div><p id="match"></p><button class="primary">${management ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
-  if (management) {
+  if (management && window.photos) {
     f.querySelector(".primary").insertAdjacentHTML(
       "beforebegin",
       '<label>照片（最多 2 MB 的 JPEG）<input type="file" id="photo" accept="image/jpeg"></label><input id="license" placeholder="照片授權依據"><hr>',
@@ -278,7 +278,7 @@ function editor(r = {}, item) {
           )
         )
           return;
-        const file = $("#photo").files[0];
+        const file = $("#photo")?.files[0];
         if (file) {
           b.license = $("#license").value.trim();
           if (file.size > 2000000 || file.type !== "image/jpeg" || !b.license)
@@ -346,6 +346,7 @@ async function panel() {
 async function start() {
   const data = await api("restaurants");
   admin = data.admin;
+  window.photos = data.photos;
   rows = data.rows.filter((r) => management || r.active);
   if (management && !admin) return gate();
   main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
