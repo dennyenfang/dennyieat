@@ -1,5 +1,6 @@
 {
   "name": "dennyieat",
+  "account_id": "367b1063a22da385bfdbf839e47ac3b5",
   "main": "src/index.js",
   "compatibility_date": "2026-02-01",
   "workers_dev": false,
@@ -14,9 +15,15 @@
     {
       "binding": "DB",
       "database_name": "dennyieat-db",
-      "database_id": "fc56f50e-e81d-4ccd-873d-267d19becfdc",
+      "database_id": "fc21ce62-1a6e-427f-b220-08cfe5c7bc6c",
     },
   ],
   // "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "dennyieat-images" }],
-  "routes": [{ "pattern": "dennyieat.iproom.com", "zone_name":"iproom.com", "custom_domain": true }],
+  "routes": [
+    {
+      "pattern": "dennyieat.iproom.com",
+      "zone_name": "iproom.com",
+      "custom_domain": true,
+    },
+  ],
 }
