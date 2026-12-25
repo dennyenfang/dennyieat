@@ -1,0 +1,10 @@
+.tools/
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+private/
+*.sqlite*
+*.xlsx
+backups/
+dist/

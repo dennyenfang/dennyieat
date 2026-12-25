@@ -1,0 +1,371 @@
+import { cats, fees, sources } from "/shared.js";
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  esc = (v) =>
+    String(v ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll(">", "&gt;");
+const path = location.pathname,
+  management = path === "/admin",
+  fav = JSON.parse(localStorage.fav || "[]");
+let rows, admin;
+navigator.serviceWorker?.register("/sw.js");
+async function api(p, b) {
+  const res = await fetch(
+    "/api/" + p,
+    b
+      ? {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(b),
+        }
+      : {},
+  );
+  if (res.status === 401 && p !== "login") {
+    gate();
+    throw new Error("請先通關");
+  }
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error);
+  return data;
+}
+function bind(selector, fn, event = "onclick") {
+  const el = $(selector);
+  if (el)
+    el[event] = async (ev) => {
+      ev.preventDefault();
+      try {
+        await fn(ev);
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+}
+function gate() {
+  main.innerHTML = `<form class="gate"><img src="/seal.svg" width="94" alt="丹尼老饕方印"><h1>丹尼老饕</h1><em>Denny’s Gourmet</em><p>◇　${management ? "管理後台" : "丹尼的私房餐廳指南"}　◇</p>${management ? '<input required name="user" placeholder="管理者帳號">' : ""}<input required type="password" name="password" placeholder="${management ? "密碼" : "請輸入通關碼"}"><button class="primary">${management ? "登入" : "進入餐廳指南　→"}</button></form>`;
+  bind(
+    "form",
+    async (ev) => {
+      await api("login", {
+        ...Object.fromEntries(new FormData(ev.target)),
+        admin: management,
+      });
+      location.reload();
+    },
+    "onsubmit",
+  );
+}
+const star = (r) =>
+  `<button aria-label="切換收藏" data-star="${r.id}">${fav.includes(r.id) ? "♥" : "♡"}</button>`;
+const tags = (r) =>
+  fees(r)
+    .map((s) => '<span class="chip">' + s + "</span>")
+    .join("");
+const info = (r) =>
+  esc(
+    [r.city + r.district, ...r.categories, r.source]
+      .filter(Boolean)
+      .join(" · "),
+  );
+const opt = (a, title) =>
+  '<option value="">' +
+  title +
+  "</option>" +
+  a.map((v) => "<option>" + esc(v) + "</option>").join("");
+function list() {
+  const mine = path === "/favorites";
+  main.innerHTML += `<h1>${mine ? "我的收藏" : "餐廳清單"}</h1><form id="filter"><input type="search" name="q" placeholder="搜尋餐廳、分店或地址"><div class="filters"><select name="city">${opt([...new Set(rows.map((r) => r.city).filter(Boolean))], "全台縣市")}</select><select name="district"></select><select name="source">${opt(sources, "全部來源")}</select><select name="fee">${opt(["免開瓶費", "低開瓶費", "洗杯費"], "酒類費用")}</select></div><details><summary>餐飲類別（可複選）</summary>${checks([])}</details></form><div class="actions"><button id="reset">清除條件</button><small id="count"></small></div><div id="results"></div>`;
+  const f = $("#filter"),
+    key = "filters" + path,
+    state = JSON.parse(sessionStorage[key] || "{}");
+  let pos;
+  function area() {
+    f.district.innerHTML = opt(
+      [
+        ...new Set(
+          rows
+            .filter((r) => r.city === f.city.value)
+            .map((r) => r.district)
+            .filter(Boolean),
+        ),
+      ],
+      "行政區",
+    );
+  }
+  f.city.value = state.city || "";
+  area();
+  for (const el of f.elements)
+    if (el.type === "checkbox")
+      el.checked = state.categories?.includes(el.value);
+    else el.value = state[el.name] || "";
+  function draw() {
+    const b = read(f);
+    sessionStorage[key] = JSON.stringify(b);
+    const a = rows.filter(
+      (r) =>
+        (!mine || fav.includes(r.id)) &&
+        [r.name, r.branch, r.address]
+          .join(" ")
+          .toLowerCase()
+          .includes(b.q.trim().toLowerCase()) &&
+        ["city", "district", "source"].every((k) => !b[k] || r[k] === b[k]) &&
+        (!b.fee || fees(r).some((t) => t.startsWith(b.fee))) &&
+        (!b.categories.length ||
+          r.categories.some((c) => b.categories.includes(c))),
+    );
+    if (pos)
+      for (const r of a)
+        r.distance =
+          r.lat && r.lng
+            ? 111 *
+              Math.hypot(
+                pos.latitude - r.lat,
+                (pos.longitude - r.lng) *
+                  Math.cos((pos.latitude * Math.PI) / 180),
+              )
+            : Infinity;
+    if (pos) a.sort((x, y) => x.distance - y.distance);
+    $("#count").textContent =
+      "共 " + a.length + " 家 · " + (pos ? "距離由近到遠" : "最新加入優先");
+    $("#results").innerHTML =
+      a
+        .map(
+          (r) =>
+            `<div class="row"><a href="/restaurant/${r.id}"><strong>${esc(r.name)}</strong> ${esc(r.branch)}<div class="sub">${info(r)} ${Number.isFinite(r.distance) ? r.distance.toFixed(1) + " 公里" : ""}</div>${tags(r)}</a>${star(r)}</div>`,
+        )
+        .join("") || "<p>目前沒有符合條件的餐廳。</p>";
+  }
+  f.oninput = (e) => {
+    if (e.target === f.city) area();
+    draw();
+  };
+  f.onsubmit = (e) => e.preventDefault();
+  bind("#reset", () => {
+    f.reset();
+    area();
+    draw();
+  });
+  draw();
+  window.redraw = draw;
+  if (document.referrer.startsWith(location.origin + "/restaurant/"))
+    scrollTo(0, +sessionStorage["y" + path] || 0);
+  window.onpagehide = () => {
+    sessionStorage["y" + path] = scrollY;
+  };
+  navigator.geolocation?.getCurrentPosition(
+    (p) => {
+      pos = p.coords;
+      draw();
+    },
+    () => {},
+    { timeout: 5000 },
+  );
+}
+function detail(r) {
+  if (!r) {
+    main.innerHTML += "<p>店家已下架或無法瀏覽。</p>";
+    return;
+  }
+  const url = location.origin + path;
+  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><h2>${esc(r.branch)}</h2>${info(r)}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">補充或回報錯誤</a></div></article>`;
+  if (
+    [location.origin + "/", location.origin + "/favorites"].includes(
+      document.referrer,
+    )
+  )
+    bind("#back", () => history.back());
+  const copy = async () => {
+    await navigator.clipboard.writeText(url);
+    alert("已複製網址");
+  };
+  bind("#share", () =>
+    navigator.share ? navigator.share({ url, title: r.name }) : copy(),
+  );
+  bind("#copy", copy);
+}
+function checks(a) {
+  return cats
+    .map(
+      (c) =>
+        `<label><input type="checkbox" name="categories" value="${c}" ${a.includes(c) ? "checked" : ""}>${c}</label>`,
+    )
+    .join("");
+}
+function read(f) {
+  const d = new FormData(f);
+  return { ...Object.fromEntries(d), categories: d.getAll("categories") };
+}
+const labels = {
+  name: "餐廳名稱",
+  branch: "主要分店",
+  address: "地址",
+  cork: "開瓶費／瓶",
+  glass: "洗杯費／杯",
+  comment: "推薦人評論",
+  nick: "暱稱（僅丹尼可見）",
+  city: "縣市",
+  district: "行政區",
+  intro: "介紹（50 字內）",
+  phone: "電話",
+  hours: "營業時間",
+  booking: "訂位網址",
+  map: "地圖網址",
+  denny: "丹尼評論",
+  lat: "緯度",
+  lng: "經度",
+};
+function editor(r = {}, item) {
+  const data = item ? JSON.parse(item.data) : {};
+  const v = { ...r };
+  if (item && !r.id) Object.assign(v, data, { source: "友善推薦" });
+  if (item && r.id && data.comment)
+    v.comment = [r.comment, data.comment].filter(Boolean).join("／");
+  const box = $("#editor");
+  box.innerHTML = `<h2>${management ? "編輯餐廳" : "推薦餐廳"}</h2>${item ? "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${management ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(r.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>"}<div class="fields">${Object.entries(
+    labels,
+  )
+    .filter(([k]) =>
+      management
+        ? k !== "nick"
+        : [
+            "name",
+            "branch",
+            "address",
+            "nick",
+            "comment",
+            "glass",
+            "cork",
+          ].includes(k),
+    )
+    .map(
+      ([k, t]) =>
+        `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!management && r.id && !["name", "branch"].includes(k) ? "" : v[k])}"></label>`,
+    )
+    .join(
+      "",
+    )}</div><p id="match"></p><button class="primary">${management ? "確認發布" : "送出審核"}</button></form><hr>`;
+  const f = $("#edit");
+  if (management) {
+    f.querySelector(".primary").insertAdjacentHTML(
+      "beforebegin",
+      '<label>照片（最多 2 MB 的 JPEG）<input type="file" id="photo" accept="image/jpeg"></label><input id="license" placeholder="照片授權依據"><hr>',
+    );
+  }
+  const matches = () =>
+    rows.filter(
+      (x) =>
+        x.id !== r.id &&
+        f.elements.namedItem("name").value.trim() &&
+        x.name.includes(f.elements.namedItem("name").value.trim()),
+    );
+  f.oninput = () =>
+    ($("#match").innerHTML = matches()
+      .map(
+        (x) =>
+          `已收錄 ${esc(x.name + x.branch)} <a href="/restaurant/${x.id}">查看店家</a>`,
+      )
+      .join(" "));
+  bind(
+    "#edit",
+    async () => {
+      const b = read(f);
+      if (management) {
+        if (
+          !confirm(
+            "確認發布？" + (matches().length ? "請先核對疑似重複品牌。" : ""),
+          )
+        )
+          return;
+        const file = $("#photo").files[0];
+        if (file) {
+          b.license = $("#license").value.trim();
+          if (file.size > 2000000 || file.type !== "image/jpeg" || !b.license)
+            throw Error("請選擇 2 MB 內 JPEG 並填寫授權依據");
+          b.image = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(",")[1]);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        }
+        await api("admin/save", {
+          ...b,
+          id: r.id,
+          version: r.version,
+          caseId: item?.id,
+        });
+      } else {
+        const result = await api("submissions", {
+          ...b,
+          target: r.id || matches()[0]?.id,
+        });
+        alert("已送審，案件編號 " + result.id);
+      }
+      location.href = management ? "/admin" : "/";
+    },
+    "onsubmit",
+  );
+  box.scrollIntoView();
+}
+async function panel() {
+  const cases = await api("admin/submissions");
+  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article>${esc(c.data)}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
+  bind("#new", () => editor());
+  bind("#logout", async () => {
+    await api("logout", {});
+    location.reload();
+  });
+  cases.forEach((c, i) => {
+    bind("#open" + i, () =>
+      editor(
+        rows.find((r) => r.id === JSON.parse(c.data).target),
+        c,
+      ),
+    );
+    for (const [k, status] of [
+      ["save", "暫存"],
+      ["reject", "拒絕"],
+    ])
+      bind("#" + k + i, async () => {
+        await api("admin/decision", { id: c.id, status });
+        location.reload();
+      });
+  });
+  rows.forEach((r, i) => {
+    bind("#edit" + i, () => editor(r));
+    bind("#hide" + i, async () => {
+      if (confirm("確認變更上架狀態？")) {
+        await api("admin/save", { ...r, active: 1 - r.active });
+        location.reload();
+      }
+    });
+  });
+}
+async function start() {
+  const data = await api("restaurants");
+  admin = data.admin;
+  rows = data.rows.filter((r) => management || r.active);
+  if (management && !admin) return gate();
+  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
+  if (management) await panel();
+  else if (path === "/recommend")
+    editor(
+      rows.find((r) => r.id === new URLSearchParams(location.search).get("id")),
+    );
+  else if (path.startsWith("/restaurant/"))
+    detail(rows.find((r) => r.id === path.split("/")[2]));
+  else list();
+  main.addEventListener("click", (ev) => {
+    const id = ev.target.dataset.star;
+    if (!id) return;
+    fav.includes(id) ? fav.splice(fav.indexOf(id), 1) : fav.push(id);
+    localStorage.fav = JSON.stringify(fav);
+    ev.target.textContent = fav.includes(id) ? "♥" : "♡";
+    window.redraw?.();
+  });
+}
+start().catch((e) => {
+  if (!$(".gate")) main.textContent = e.message;
+});
