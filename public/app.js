@@ -644,7 +644,7 @@ function editor(r = {}, item) {
 function alertSettings() {
   $("#logout").insertAdjacentHTML(
     "afterend",
-    '<details id="alerts" class="muse"><summary>Muse 待審提醒設定</summary><p id="alertStatus" role="status">正在查詢…</p><button id="checkAlerts">檢查連線狀態</button><p>這是定期查詢，需另外在手機 Muse 完成設定。專用金鑰只能查詢待審件數和最新序號。重新產生會停用原金鑰。</p><button id="alertSetup">產生專用金鑰</button> <button id="alertStop">停用查詢</button><div id="alertGuide" hidden><p>請在離開此頁前複製專用金鑰，貼到 Muse 安全頁面的 alertKey 欄位。不要貼進對話。</p><button class="primary" id="copyKey">複製專用金鑰</button><p role="status" id="keyStatus"></p><details><summary>需要建立連接器時才展開</summary><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button></details></div></details>',
+    '<details id="alerts" class="muse"><summary>Muse 待審提醒設定</summary><p id="alertStatus" role="status">正在查詢…</p><button id="checkAlerts">檢查連線狀態</button><p>這是定期查詢，需另外在手機 Muse 完成設定。持有專用金鑰即可查看待審內容與暱稱、核准發布或駁回。僅限管理者使用。重新產生會停用原金鑰。</p><button id="alertSetup">產生專用金鑰</button> <button id="alertStop">停用金鑰</button><div id="alertGuide" hidden><p>請在離開此頁前複製專用金鑰，貼到 Muse 安全頁面的 alertKey 欄位。不要貼進對話。</p><button class="primary" id="copyKey">複製專用金鑰</button><p role="status" id="keyStatus"></p><details><summary>需要建立連接器時才展開</summary><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button></details></div></details>',
   );
   async function refreshAlerts() {
     const state = await api("admin/review-alerts");
@@ -675,14 +675,14 @@ function alertSettings() {
     if (
       !(await confirmInline(
         $("#alertSetup"),
-        "要建立唯讀提醒金鑰並停用舊金鑰嗎？",
+        "要建立審核金鑰並停用舊金鑰嗎？",
         "確認建立",
       ))
     )
       return;
     alertKey = (await api("admin/review-alerts", {})).key;
     $("#alertGuide textarea").value =
-      "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 180 分鐘查一次。首次有待審案件或最新序號 last 增加時，請通知我目前有幾件待審，並附上 review 審核連結。沒有新案件時不用通知。如果不支援請明確告知。";
+      "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 180 分鐘查一次。首次有待審案件或最新序號 last 增加時，請列出待審內容並附上 review 審核連結。只有我明確確認單一序號及動作後才能核准或駁回，逐件確認。沒有新案件時不用通知。如果不支援請明確告知。";
     $("#keyStatus").textContent = "";
     $("#alertGuide").hidden = false;
     await refreshAlerts();
@@ -697,7 +697,7 @@ function alertSettings() {
   });
   bind("#alertStop", async () => {
     if (
-      await confirmInline($("#alertStop"), "停用 Muse 待審查詢？", "確認停用")
+      await confirmInline($("#alertStop"), "停用 Muse 待審查詢與審核？", "確認停用")
     ) {
       await api("admin/review-alerts", { revoke: true });
       alertKey = null;

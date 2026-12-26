@@ -392,3 +392,79 @@ test("管理刪除需核對版本及確認，草稿不變更資料，舊表單�
   assert.equal(db.prepare("SELECT count(*) n FROM restaurants").get().n, 0);
   assert.equal(db.prepare("SELECT count(*) n FROM audit_log").get().n, 1);
 });
+
+test("Muse 逐件審核、合併、隱私與重送", async () => {
+  const { env, call, origin, db } = fixture();
+  const owner = (
+    await call("login", {
+      admin: true,
+      user: "test",
+      password: env.ADMIN_PASSWORD,
+    })
+  ).headers
+    .get("set-cookie")
+    .split(";")[0];
+  const { key } = await (await call("admin/review-alerts", {}, owner)).json();
+  const send = (body, token = key) =>
+    worker.fetch(
+      new Request(origin + "/api/review-" + (body ? "action" : "pending"), {
+        method: body ? "POST" : "GET",
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: JSON.stringify(body),
+      }),
+      env,
+    );
+  const approve = { id: 1, action: "approve" };
+  for (const token of ["", "a".repeat(72)])
+    for (const b of [undefined, approve])
+      assert.equal((await send(b, token)).status, 401);
+  for (const [i, d] of [
+    { name: "牛排", nick: "小明", cork: 0, branch: "信義店" },
+    { name: "其他" },
+    { name: "牛排", branch: "台中店", cork: 300 },
+  ].entries())
+    db.prepare(
+      "INSERT INTO submissions(id,data,created) VALUES(?,?,'2026-12-26 02:54:00')",
+    ).run(String(i), JSON.stringify(d));
+  const { items, count } = await (await send()).json();
+  assert.equal(count, 3);
+  assert.deepEqual(
+    items.map((x) => x.id),
+    [1, 2, 3],
+  );
+  assert.deepEqual(items[0], {
+    id: 1,
+    name: "牛排",
+    nickname: "小明",
+    source: "友善推薦",
+    branch: "信義店",
+    branches: null,
+    cork: 0,
+    glass: null,
+    address: null,
+    comment: null,
+    submittedAt: "2026-12-26T10:54:00+08:00",
+  });
+  assert.equal((await send({ id: 1, action: "other" })).status, 400);
+  assert.equal((await send({ ...approve, id: 99 })).status, 404);
+  assert.deepEqual(await (await send(approve)).json(), {
+    ok: true,
+    ...approve,
+    count: 2,
+  });
+  assert.equal((await send(approve)).status, 409);
+  assert.equal((await send({ id: 2, action: "reject" })).status, 200);
+  assert.equal((await send({ ...approve, id: 2 })).status, 409);
+  assert.equal((await send({ ...approve, id: 3 })).status, 200);
+  assert.deepEqual(await (await send()).json(), { count: 0, items: [] });
+  const rows = db.prepare("SELECT data FROM restaurants WHERE active=1").all();
+  assert.equal(rows.length, 1);
+  const r = JSON.parse(rows[0].data);
+  assert.equal(r.source, "友善推薦");
+  assert.equal(r.cork, 0);
+  assert.equal(r.branches, "台中店");
+  assert.equal(r.nick, undefined);
+});

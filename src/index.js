@@ -48,6 +48,193 @@ export default {
       p = u.pathname.slice(muse ? 10 : 5),
       post = req.method === "POST";
     const sql = (q, ...a) => e.DB.prepare(q).bind(...a);
+    async function publish(b, id, pendingOnly = false) {
+      const old = await sql("SELECT * FROM restaurants WHERE id=?", id).first();
+      if (b.id && !old) return fail("找不到原店家，請重新整理", 409);
+      let data;
+      try {
+        data = clean(b, true);
+      } catch (err) {
+        return fail(err.message, 400);
+      }
+      if (!old && b.caseId) data.source = "友善推薦";
+      if (old) {
+        const prior = JSON.parse(old.data);
+        data.photo = prior.photo;
+        if (!Object.hasOwn(b, "branches"))
+          data.branches = otherBranches(data.branch, prior.branches);
+      }
+      if (b.image) {
+        if (!e.PHOTOS) return fail("尚未啟用圖片儲存", 503);
+        const bytes = Uint8Array.from(atob(b.image), (c) => c.charCodeAt(0));
+        if (bytes[0] !== 255 || bytes[1] !== 216 || !b.license) return fail();
+        data.photo = crypto.randomUUID();
+        await e.PHOTOS.put(data.photo, bytes, {
+          customMetadata: {
+            license: String(b.license).slice(0, 300),
+            restaurant: id,
+          },
+        });
+      }
+      const q = b.caseId
+        ? sql(
+            "UPDATE submissions SET status='核准' WHERE id=? AND " +
+              (pendingOnly ? "status='待審'" : "status IN ('待審','暫存')"),
+            b.caseId,
+          )
+        : null;
+      const guard = q ? " AND changes()=1" : "";
+      const write = old
+        ? sql(
+            "UPDATE restaurants SET data=?,active=?,version=version+1 WHERE id=? AND version=?" +
+              guard,
+            JSON.stringify(data),
+            b.active === 0 ? 0 : 1,
+            id,
+            b.version ?? 0,
+          )
+        : sql(
+            "INSERT INTO restaurants(id,data) SELECT ?,? WHERE 1" + guard,
+            id,
+            JSON.stringify(data),
+          );
+      try {
+        await e.DB.batch(
+          [
+            q,
+            write,
+            sql(
+              "SELECT CASE WHEN changes()=0 THEN json('conflict') ELSE 1 END",
+            ),
+          ].filter(Boolean),
+        );
+      } catch {
+        return fail("資料已變動，請重新整理並核對", 409);
+      }
+      return json({ id });
+    }
+    if (
+      !muse &&
+      ["review-count", "review-pending", "review-action"].includes(p)
+    ) {
+      const bearer = req.headers
+        .get("authorization")
+        ?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
+      if (
+        !bearer ||
+        !(await sql(
+          "SELECT id FROM review_alerts WHERE digest=?",
+          await hash(bearer),
+        ).first())
+      )
+        return fail("未授權", 401);
+
+      if (req.method !== (p === "review-action" ? "POST" : "GET"))
+        return fail("不支援此方法", 405);
+      if (p === "review-count") {
+        const { count, last } = await sql(
+          "SELECT count(*) AS count,max(rowid) AS last FROM submissions WHERE status='待審'",
+        ).first();
+        await sql(
+          "UPDATE review_alerts SET last_checked=? WHERE digest=?",
+          Date.now(),
+          await hash(bearer),
+        ).run();
+        return json({
+          count,
+          last,
+          review: "https://dennyieat.iproom.com/admin",
+        });
+      }
+
+      if (p === "review-pending") {
+        const { results } = await sql(
+          "SELECT rowid AS id,data,strftime('%Y-%m-%dT%H:%M:%S+08:00',created,'+8 hours') AS submittedAt FROM submissions WHERE status='待審' ORDER BY rowid",
+        ).all();
+        const items = results.map(({ id, data, submittedAt }) => {
+          const d = JSON.parse(data);
+          return {
+            id,
+            name: d.name || null,
+            branch: d.branch || null,
+            branches: d.branches || null,
+            address: d.address || null,
+            cork: d.cork ?? null,
+            glass: d.glass ?? null,
+            source: "友善推薦",
+            nickname: d.nick || null,
+            comment: d.comment || null,
+            submittedAt,
+          };
+        });
+        return json({ count: items.length, items });
+      }
+      if (
+        req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+        "application/json"
+      )
+        return fail("請使用 JSON", 415);
+      const body = await req.json().catch(() => null);
+      const { id, action } = body ?? {};
+      if (
+        !Number.isSafeInteger(id) ||
+        id < 1 ||
+        !["approve", "reject"].includes(action) ||
+        Object.keys(body).length !== 2
+      )
+        return fail("請提供單一案件序號及 approve 或 reject", 400);
+      const row = await sql(
+        "SELECT id,data,status FROM submissions WHERE rowid=?",
+        id,
+      ).first();
+      if (!row) return fail("找不到案件", 404);
+      if (row.status !== "待審") return fail("案件已處理或不在待審清單", 409);
+      if (action === "reject") {
+        if (
+          !(await sql(
+            "UPDATE submissions SET status='拒絕' WHERE id=? AND status='待審' RETURNING id",
+            row.id,
+          ).first())
+        )
+          return fail("案件已處理", 409);
+      } else {
+        const d = JSON.parse(row.data);
+        const existing = await sql(
+          "SELECT * FROM restaurants WHERE id=? OR trim(json_extract(data,'$.name'))=? ORDER BY (id=?) DESC LIMIT 1",
+          d.target || "",
+          d.name,
+          d.target || "",
+        ).first();
+        let draft = { ...d, source: "友善推薦" };
+        if (existing) {
+          const old = JSON.parse(existing.data);
+          draft = {
+            ...old,
+            id: existing.id,
+            version: existing.version,
+            active: existing.active,
+            branches: otherBranches(
+              old.branch,
+              old.branches,
+              d.branch,
+              d.branches,
+            ),
+          };
+          if (existing.id === d.target && d.comment)
+            draft.comment = [old.comment, d.comment].filter(Boolean).join("／");
+        }
+        const result = await publish(
+          { ...draft, caseId: row.id },
+          existing?.id || crypto.randomUUID(),
+          true,
+        );
+        if (!result.ok) return result;
+      }
+      const { count } = await sql(
+        "SELECT count(*) AS count FROM submissions WHERE status='待審'",
+      ).first();
+      return json({ ok: true, id, action, count });
+    }
     if (
       post &&
       ((!muse && p !== "draft" && req.headers.get("origin") !== u.origin) ||
@@ -229,32 +416,6 @@ export default {
           "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=34560000",
       });
     }
-    if (!muse && !post && p === "review-count") {
-      const bearer = req.headers
-        .get("authorization")
-        ?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
-      if (
-        !bearer ||
-        !(await sql(
-          "SELECT id FROM review_alerts WHERE digest=?",
-          await hash(bearer),
-        ).first())
-      )
-        return fail("未授權", 401);
-      const { count, last } = await sql(
-        "SELECT count(*) AS count,max(rowid) AS last FROM submissions WHERE status='待審'",
-      ).first();
-      await sql(
-        "UPDATE review_alerts SET last_checked=? WHERE digest=?",
-        now,
-        await hash(bearer),
-      ).run();
-      return json({
-        count,
-        last,
-        review: "https://dennyieat.iproom.com/admin",
-      });
-    }
     const token = await hash(
       req.headers.get("cookie")?.match(/(?:^|; )dg=([a-f0-9-]+)/)?.[1] || "",
     );
@@ -412,78 +573,17 @@ export default {
       )
         return fail("請提供 requestId", 400);
       const id =
-          b.id ||
-          (muse
-            ? await hash(
-                JSON.stringify([
-                  "restaurant",
-                  session.actor,
-                  b.caseId || b.requestId,
-                ]),
-              )
-            : crypto.randomUUID()),
-        old = await sql("SELECT * FROM restaurants WHERE id=?", id).first();
-      if (b.id && !old) return fail("找不到原店家，請重新整理", 409);
-      let data;
-      try {
-        data = clean(b, true);
-      } catch (err) {
-        return fail(err.message, 400);
-      }
-      if (!old && b.caseId) data.source = "友善推薦";
-      if (old) {
-        const prior = JSON.parse(old.data);
-        data.photo = prior.photo;
-        if (!Object.hasOwn(b, "branches"))
-          data.branches = otherBranches(data.branch, prior.branches);
-      }
-      if (b.image) {
-        if (!e.PHOTOS) return fail("尚未啟用圖片儲存", 503);
-        const bytes = Uint8Array.from(atob(b.image), (c) => c.charCodeAt(0));
-        if (bytes[0] !== 255 || bytes[1] !== 216 || !b.license) return fail();
-        data.photo = crypto.randomUUID();
-        await e.PHOTOS.put(data.photo, bytes, {
-          customMetadata: {
-            license: String(b.license).slice(0, 300),
-            restaurant: id,
-          },
-        });
-      }
-      const q = b.caseId
-        ? sql(
-            "UPDATE submissions SET status='核准' WHERE id=? AND status IN ('待審','暫存')",
-            b.caseId,
-          )
-        : null;
-      const guard = q ? " AND changes()=1" : "";
-      const write = old
-        ? sql(
-            "UPDATE restaurants SET data=?,active=?,version=version+1 WHERE id=? AND version=?" +
-              guard,
-            JSON.stringify(data),
-            b.active === 0 ? 0 : 1,
-            id,
-            b.version ?? 0,
-          )
-        : sql(
-            "INSERT INTO restaurants(id,data) SELECT ?,? WHERE 1" + guard,
-            id,
-            JSON.stringify(data),
-          );
-      try {
-        await e.DB.batch(
-          [
-            q,
-            write,
-            sql(
-              "SELECT CASE WHEN changes()=0 THEN json('conflict') ELSE 1 END",
-            ),
-          ].filter(Boolean),
-        );
-      } catch {
-        return fail("資料已變動，請重新整理並核對", 409);
-      }
-      return json({ id });
+        b.id ||
+        (muse
+          ? await hash(
+              JSON.stringify([
+                "restaurant",
+                session.actor,
+                b.caseId || b.requestId,
+              ]),
+            )
+          : crypto.randomUUID());
+      return publish(b, id);
     }
     return fail();
   },
