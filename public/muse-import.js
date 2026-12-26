@@ -60,6 +60,22 @@ export function addImport(form, admin) {
   form.before(panel);
   if (location.hash.startsWith("#muse?")) {
     const params = new URLSearchParams(location.hash.slice(6));
+    const source = params.get("source");
+    if (["丹尼親訪", "推薦餐廳"].includes(source)) {
+      form.dataset.preferred = source;
+      if (admin) form.elements.namedItem("source").value = source;
+    }
+    const more = params
+      .getAll("next")
+      .filter((x) => x.trim() && x.length <= 180)
+      .slice(0, 9);
+    if (more.length) {
+      form.dataset.pending = JSON.stringify(more);
+      const skip = document.createElement("button");
+      skip.textContent = "略過這家，繼續下一家（還有 " + more.length + " 家）";
+      skip.onclick = () => advanceDraft(form);
+      panel.before(skip);
+    }
     for (const k of ["name", "branch", "address", "cork", "glass"]) {
       const value = params.get(k);
       if (
@@ -107,4 +123,14 @@ export function addImport(form, admin) {
       (n ? "已填入 " + n + " 欄，請核對。" : "沒有可填入的欄位，請確認格式。") +
       (warnings.length ? "請手動核對" + warnings.join("、") + "。" : "");
   };
+}
+export function advanceDraft(form) {
+  const [name, ...more] = JSON.parse(form.dataset.pending);
+  const params = new URLSearchParams({
+    name,
+    source: form.dataset.preferred || "推薦餐廳",
+  });
+  for (const n of more) params.append("next", n);
+  location.hash = "muse?" + params;
+  location.reload();
 }

@@ -1,0 +1,34 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "丹尼老饕待審提醒", "version": "1.0.0" },
+  "servers": [{ "url": "https://dennyieat.iproom.com" }],
+  "components": {
+    "securitySchemes": { "alertKey": { "type": "http", "scheme": "bearer" } }
+  },
+  "paths": {
+    "/api/review-count": {
+      "get": {
+        "operationId": "checkPendingReviews",
+        "security": [{ "alertKey": [] }],
+        "description": "只查詢待審件數、最近一筆待審序號及管理入口。",
+        "responses": {
+          "200": {
+            "description": "待審統計",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "count": { "type": "integer" },
+                    "last": { "type": "integer", "nullable": true },
+                    "review": { "type": "string", "format": "uri" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

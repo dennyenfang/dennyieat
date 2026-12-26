@@ -26,4 +26,4 @@ export function fee(v) {
     throw Error("費用請填非負整數");
   return +v;
 }
-export const sources = ["丹尼親訪", "友善推薦"];
+export const sources = ["丹尼親訪", "推薦餐廳"];

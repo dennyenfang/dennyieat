@@ -7,6 +7,7 @@ import { signedRequest } from "../src/muse.js";
 function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync("migrations/0001.sql", "utf8"));
+  db.exec(readFileSync("migrations/0003_review_alerts.sql", "utf8"));
   const env = {
     DB: {
       prepare: (s) => ({
@@ -63,7 +64,7 @@ test("通關、審核、版本衝突及隱私", async () => {
   const data = {
     caseId: id,
     name: "測試",
-    source: "友善推薦",
+    source: "推薦餐廳",
     cork: 0,
     glass: 30,
     nick: "私人暱稱",
@@ -145,7 +146,7 @@ test("MUSE 送件、拒絕冒用、通知重試、審核與防重播", async (t)
   const cases = await (await manage("submissions")).json();
   assert.equal(cases[0].sent, 1);
   assert.equal(cases[0].attempts, 2);
-  const accept = { caseId: id, name: payload.name, source: "友善推薦" };
+  const accept = { caseId: id, name: payload.name, source: "推薦餐廳" };
   assert.equal((await send("admin/save", accept)).status, 401);
   assert.equal((await manage("save", accept)).status, 200);
   assert.equal((await manage("save", accept)).status, 409);
@@ -215,4 +216,61 @@ test("管理通關碼直接發布、登出與換碼失效，普通通關碼無�
   for (let i = 0; i < 5; i++)
     assert.equal((await call("login", { password: "incorrect" })).status, 401);
   assert.equal((await call("login", { password: "incorrect" })).status, 429);
+});
+test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入推薦餐廳", async () => {
+  const { env, call, origin, db } = fixture();
+  const login = async (b) =>
+    (await call("login", b)).headers.get("set-cookie").split(";")[0];
+  const owner = await login({
+    admin: true,
+    user: env.ADMIN_USER,
+    password: env.ADMIN_PASSWORD,
+  });
+  const friend = await login({ password: env.PASSCODE });
+  const endpoint = "admin/review-alerts";
+  assert.equal((await call(endpoint, {}, friend)).status, 403);
+  const { key } = await (await call(endpoint, {}, owner)).json();
+  const check = () =>
+    worker.fetch(
+      new Request(origin + "/api/review-count", {
+        headers: { Authorization: "Bearer " + key },
+      }),
+      env,
+    );
+  const { id } = await (
+    await call(
+      "submissions",
+      { name: "測試", nick: "私人", phone: "012", source: "丹尼親訪" },
+      friend,
+    )
+  ).json();
+  assert.deepEqual(await (await check()).json(), {
+    count: 1,
+    last: 1,
+    review: "https://dennyieat.iproom.com/admin",
+  });
+  assert.equal(
+    (
+      await call(
+        "admin/save",
+        { name: "測試", source: "丹尼親訪", caseId: id },
+        owner,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    JSON.parse(db.prepare("SELECT data FROM restaurants").get().data).source,
+    "推薦餐廳",
+  );
+  assert.equal((await (await check()).json()).count, 0);
+  await call(endpoint, { revoke: true }, owner);
+  assert.equal((await check()).status, 401);
+  const { reviewUrl } = await (
+    await call("draft", { name: "XXX、AAA", source: "推薦餐廳" })
+  ).json();
+  assert.equal(
+    new URLSearchParams(new URL(reviewUrl).hash.slice(6)).get("next"),
+    "AAA",
+  );
 });

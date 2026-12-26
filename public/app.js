@@ -1,3 +1,4 @@
+import { setupSearch } from "./search.js";
 import { cats, fees, feeLabels, sources } from "/shared.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -169,7 +170,7 @@ function detail(r) {
     return;
   }
   const url = location.origin + path;
-  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><h2>${esc(r.branch)}</h2>${info(r)}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
+  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><h2>${esc(r.branch)}</h2>${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
   if (
     [location.origin + "/", location.origin + "/favorites"].includes(
       document.referrer,
@@ -219,26 +220,14 @@ const labels = {
 function editor(r = {}, item) {
   const data = item ? JSON.parse(item.data) : {};
   const v = { ...r };
-  if (item && !r.id) Object.assign(v, data, { source: "友善推薦" });
+  if (item && !r.id) Object.assign(v, data, { source: "推薦餐廳" });
   if (item && r.id && data.comment)
     v.comment = [r.comment, data.comment].filter(Boolean).join("／");
   const box = $("#editor");
-  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(r.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>"}<div class="fields">${Object.entries(
+  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
     labels,
   )
-    .filter(([k]) =>
-      admin
-        ? k !== "nick"
-        : [
-            "name",
-            "branch",
-            "address",
-            "nick",
-            "comment",
-            "glass",
-            "cork",
-          ].includes(k),
-    )
+    .filter(([k]) => (admin ? k !== "nick" : !["denny"].includes(k)))
     .map(
       ([k, t]) =>
         `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!admin && r.id && !["name", "branch"].includes(k) ? "" : v[k])}"></label>`,
@@ -247,7 +236,16 @@ function editor(r = {}, item) {
       "",
     )}</div><p id="match"></p><button class="primary">${admin ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
-  if (!r.id && !item) addImport(f, admin);
+  if (admin) {
+    const source = f.elements.namedItem("source");
+    source.insertAdjacentHTML("beforebegin", "<strong>收錄來源 </strong>");
+    if (item && !r.id) source.disabled = true;
+  }
+
+  if (!r.id && !item) {
+    addImport(f, admin);
+    setupSearch(f, rows, admin);
+  }
   if (!admin && !r.id && !item) {
     box
       .querySelector("h2")
@@ -264,10 +262,34 @@ function editor(r = {}, item) {
         if (result.role !== "owner-code")
           throw Error("目前仍是朋友身分，請使用管理通關碼。");
         const draft = read(f);
+        const pending = f.dataset.pending,
+          preferred = f.dataset.preferred,
+          searchText = $(".lookup input").value;
         const pasted = box.querySelector(".muse textarea")?.value;
         await start();
         const next = $("#edit");
-        for (const k of ["name", "branch", "address", "cork", "glass"])
+        if (pending) next.dataset.pending = pending;
+        if (preferred) next.elements.namedItem("source").value = preferred;
+        if (!draft.name) draft.name = searchText;
+        for (const el of next.querySelectorAll("[name=categories]"))
+          el.checked = draft.categories.includes(el.value);
+        next.dataset.osm = f.dataset.osm || "";
+        for (const k of [
+          "name",
+          "branch",
+          "address",
+          "cork",
+          "glass",
+          "city",
+          "district",
+          "hours",
+          "phone",
+          "map",
+          "booking",
+          "intro",
+          "lat",
+          "lng",
+        ])
           next.elements.namedItem(k).value = draft[k];
         next.elements.namedItem("denny").value = draft.comment || "";
         if (pasted) $("#editor .muse textarea").value = pasted;
@@ -300,6 +322,8 @@ function editor(r = {}, item) {
     "#edit",
     async () => {
       const b = read(f);
+      if (item && !r.id) b.source = "推薦餐廳";
+      b.osm = f.dataset.osm || v.osm || "";
       if (admin) {
         if (
           !confirm(
@@ -328,9 +352,13 @@ function editor(r = {}, item) {
       } else {
         const result = await api("submissions", {
           ...b,
-          target: r.id || matches()[0]?.id,
+          target: r.id || rows.find((x) => x.name.trim() === b.name.trim())?.id,
         });
         alert("已送審，案件編號 " + result.id);
+      }
+      if (f.dataset.pending) {
+        advanceDraft(f);
+        return;
       }
       location.href = management ? "/admin" : "/";
     },
@@ -342,6 +370,34 @@ async function panel() {
   const cases = await api("admin/submissions");
   main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "MUSE 尚未通知"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
   bind("#new", () => editor());
+  $("#logout").insertAdjacentHTML(
+    "afterend",
+    '<details class="muse"><summary>Muse 待審提醒設定</summary><p>這是定期查詢，需另外在手機 Muse 完成設定。專用金鑰只能查詢待審件數和最新序號。重新產生會停用原金鑰。</p><button id="alertSetup">產生提醒設定</button> <button id="alertStop">停用查詢</button><div id="alertGuide" hidden><p>① 複製下方指令給 Muse。② 只在 Muse 的安全憑證欄位提供專用金鑰，請勿貼進對話或提供管理密碼。</p><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button> <button id="copyKey">複製專用金鑰</button></div></details>',
+  );
+  let alertKey;
+  bind("#alertSetup", async () => {
+    if (!confirm("要建立唯讀提醒金鑰並停用舊金鑰嗎？")) return;
+    alertKey = (await api("admin/review-alerts", {})).key;
+    $("#alertGuide textarea").value =
+      "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 15 分鐘或支援的最短間隔查一次。首次有待審案件或最新序號 last 增加時，請通知我目前有幾件待審，並附上 review 審核連結。沒有新案件時不用通知。如果不支援請明確告知。";
+    $("#alertGuide").hidden = false;
+  });
+  bind("#copyGuide", async () => {
+    await navigator.clipboard.writeText($("#alertGuide textarea").value);
+    alert("已複製指令");
+  });
+  bind("#copyKey", async () => {
+    await navigator.clipboard.writeText(alertKey);
+    alert("已複製專用金鑰，僅限安全憑證欄位使用");
+  });
+  bind("#alertStop", async () => {
+    if (confirm("停用 Muse 待審查詢？")) {
+      await api("admin/review-alerts", { revoke: true });
+      alertKey = null;
+      $("#alertGuide").hidden = true;
+      alert("已停用");
+    }
+  });
   bind("#logout", async () => {
     await api("logout", {});
     location.reload();
@@ -418,4 +474,4 @@ async function start() {
 start().catch((e) => {
   if (!$(".gate")) main.textContent = e.message;
 });
-import { addImport } from "./muse-import.js";
+import { addImport, advanceDraft } from "./muse-import.js";

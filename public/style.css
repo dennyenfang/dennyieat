@@ -249,3 +249,55 @@ button:disabled {
 .muse [role="status"] {
   color: #722f37;
 }
+.lookup {
+  margin: 16px 0;
+  padding: 16px;
+  background: #fffdf8;
+  border: 1px solid #ddc9a4;
+  border-radius: 12px;
+}
+.lookup form {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+}
+.lookup label {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
+.lookup input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.lookup [role="status"] {
+  color: #722f37;
+  margin-top: 10px;
+}
+.choices {
+  display: grid;
+  gap: 6px;
+  max-height: 330px;
+  overflow: auto;
+  margin: 10px 0;
+}
+.choices button,
+.choices a {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.manual {
+  font-size: 14px;
+  padding: 4px 8px;
+}
+#edit[hidden] {
+  display: none;
+}
+.muse textarea {
+  max-width: 100%;
+  width: 100%;
+}
+.lookup + small {
+  display: block;
+}

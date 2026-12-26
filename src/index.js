@@ -15,7 +15,7 @@ function clean(x, admin) {
   const o = {};
   for (const k of (admin
     ? "name branch city district address intro phone hours booking map source denny comment lat lng"
-    : "name branch address nick comment type target"
+    : "name branch city district address intro phone hours booking map nick comment type target lat lng"
   ).split(" ")) {
     o[k] = String(x[k] ?? "").trim();
     if (o[k].length > 1000) throw Error("欄位過長");
@@ -24,10 +24,11 @@ function clean(x, admin) {
   if (admin) {
     if (!sources.includes(o.source) || Array.from(o.intro).length > 50)
       throw Error("請確認來源及介紹字數");
-    for (const k of ["map", "booking"])
-      if (o[k] && !/^https:\/\//i.test(o[k])) throw Error("請使用 HTTPS 網址");
-    o.categories = cats.filter((c) => x.categories?.includes(c));
   }
+  for (const k of ["map", "booking"])
+    if (o[k] && !/^https:\/\//i.test(o[k])) throw Error("請使用 HTTPS 網址");
+  o.categories = cats.filter((c) => x.categories?.includes(c));
+  if (/^[nwr]\d+$/.test(x.osm)) o.osm = x.osm;
   return { ...o, cork: fee(x.cork), glass: fee(x.glass) };
 }
 export default {
@@ -76,11 +77,16 @@ export default {
         typeof b.name !== "string" ||
         !b.name.trim() ||
         Object.keys(b).some(
-          (k) => !["name", "address", "branch", "glass", "cork"].includes(k),
+          (k) =>
+            !["name", "address", "branch", "glass", "cork", "source"].includes(
+              k,
+            ),
         )
       )
         return fail("僅接受公開店家欄位", 400);
       for (const [k, v] of Object.entries(b)) {
+        if (k === "source" && !sources.includes(v))
+          return fail("請確認來源", 400);
         if (k === "glass" || k === "cork") {
           if (!Number.isSafeInteger(v) || v < 0)
             return fail("費用須為非負整數", 400);
@@ -88,6 +94,24 @@ export default {
           return fail("欄位格式不符", 400);
         params.set(k, String(v).trim());
       }
+      const names = [
+        ...new Set(
+          b.name
+            .split("、")
+            .map((n) => n.trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (
+        !names.length ||
+        names.length > 10 ||
+        (names.length > 1 &&
+          Object.keys(b).some((k) => !["name", "source"].includes(k)))
+      )
+        return fail("每次限十家，多家請只傳店名與來源", 400);
+      params.set("name", names[0]);
+      for (const next of names.slice(1)) params.append("next", next);
+      if (names.length > 1 && !b.source) params.set("source", "推薦餐廳");
       return json({
         reviewUrl: "https://dennyieat.iproom.com/recommend#muse?" + params,
       });
@@ -145,6 +169,27 @@ export default {
           "dg=" +
           token +
           "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=34560000",
+      });
+    }
+    if (!muse && !post && p === "review-count") {
+      const bearer = req.headers
+        .get("authorization")
+        ?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
+      if (
+        !bearer ||
+        !(await sql(
+          "SELECT id FROM review_alerts WHERE digest=?",
+          await hash(bearer),
+        ).first())
+      )
+        return fail("未授權", 401);
+      const { count, last } = await sql(
+        "SELECT count(*) AS count,max(rowid) AS last FROM submissions WHERE status='待審'",
+      ).first();
+      return json({
+        count,
+        last,
+        review: "https://dennyieat.iproom.com/admin",
       });
     }
     const token = await hash(
@@ -231,6 +276,18 @@ export default {
         : fail();
     }
     if (!admin) return fail();
+    if (!muse && post && p === "admin/review-alerts") {
+      if (b.revoke === true) {
+        await sql("DELETE FROM review_alerts WHERE id=1").run();
+        return json({ revoked: true });
+      }
+      const key = crypto.randomUUID() + crypto.randomUUID();
+      await sql(
+        "INSERT OR REPLACE INTO review_alerts(id,digest) VALUES(1,?)",
+        await hash(key),
+      ).run();
+      return json({ key });
+    }
     if (post && p === "admin/retry") {
       if (!configured(e)) return fail("MUSE 通知尚未設定", 503);
       return (await notify(e, sql, b.id))
@@ -280,6 +337,7 @@ export default {
       } catch (err) {
         return fail(err.message, 400);
       }
+      if (!old && b.caseId) data.source = "推薦餐廳";
       if (old) data.photo = JSON.parse(old.data).photo;
       if (b.image) {
         if (!e.PHOTOS) return fail("尚未啟用圖片儲存", 503);
