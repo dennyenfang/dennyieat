@@ -1,15 +1,33 @@
 {
   "openapi": "3.0.3",
-  "info": { "title": "丹尼老饕待審提醒", "version": "1.0.0" },
-  "servers": [{ "url": "https://dennyieat.iproom.com" }],
+  "info": {
+    "title": "丹尼老饕待審提醒",
+    "version": "1.1.0",
+    "description": "由丹尼本人在 https://dennyieat.iproom.com/alert-key 使用管理通關碼登入，產生並複製唯讀提醒金鑰。只在安全憑證頁填入，不要在對話詢問金鑰或管理通關碼。"
+  },
+  "servers": [
+    {
+      "url": "https://dennyieat.iproom.com"
+    }
+  ],
   "components": {
-    "securitySchemes": { "alertKey": { "type": "http", "scheme": "bearer" } }
+    "securitySchemes": {
+      "alertKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "由丹尼本人在 https://dennyieat.iproom.com/alert-key 使用管理通關碼登入，產生並複製唯讀提醒金鑰。只在安全憑證頁填入，不要在對話詢問金鑰或管理通關碼。 安全欄位只填金鑰值，請求時使用 Authorization: Bearer <alertKey>。"
+      }
+    }
   },
   "paths": {
     "/api/review-count": {
       "get": {
         "operationId": "checkPendingReviews",
-        "security": [{ "alertKey": [] }],
+        "security": [
+          {
+            "alertKey": []
+          }
+        ],
         "description": "只查詢待審件數、最近一筆待審序號及管理入口。",
         "responses": {
           "200": {
@@ -19,9 +37,17 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "count": { "type": "integer" },
-                    "last": { "type": "integer", "nullable": true },
-                    "review": { "type": "string", "format": "uri" }
+                    "count": {
+                      "type": "integer"
+                    },
+                    "last": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "review": {
+                      "type": "string",
+                      "format": "uri"
+                    }
                   }
                 }
               }

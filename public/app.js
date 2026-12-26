@@ -54,8 +54,9 @@ function rememberNick(value) {
 }
 function gate() {
   main.innerHTML = `<form class="gate"><img src="/seal.svg" width="94" alt="丹尼老饕方印"><h1>丹尼老饕</h1><em>Denny’s Gourmet</em><p>◇　${management ? "管理後台" : "丹尼的私房餐廳指南"}　◇</p>${management ? '<input required name="user" placeholder="管理者帳號">' : ""}<input required type="password" name="password" placeholder="${management ? "密碼" : "請輸入通關碼"}"><button class="primary">${management ? "登入" : "進入餐廳指南　→"}</button></form>`;
-  if (path === "/manage") $(".gate p").textContent = "請使用丹尼管理通關碼";
-  if (!management && path !== "/manage") {
+  if (path === "/manage" || path === "/alert-key")
+    $(".gate p").textContent = "請使用丹尼管理通關碼";
+  if (!management && path !== "/manage" && path !== "/alert-key") {
     $(".gate .primary").insertAdjacentHTML(
       "beforebegin",
       '<input id="friendNick" aria-label="朋友暱稱" autocomplete="nickname" maxlength="60" placeholder="朋友暱稱（選填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
@@ -640,13 +641,10 @@ function editor(r = {}, item) {
   );
   box.scrollIntoView();
 }
-async function panel() {
-  const cases = await api("admin/submissions");
-  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
-  bind("#new", () => editor());
+function alertSettings() {
   $("#logout").insertAdjacentHTML(
     "afterend",
-    '<details id="alerts" class="muse"><summary>Muse 待審提醒設定</summary><p id="alertStatus" role="status">正在查詢…</p><button id="checkAlerts">檢查連線狀態</button><p>這是定期查詢，需另外在手機 Muse 完成設定。專用金鑰只能查詢待審件數和最新序號。重新產生會停用原金鑰。</p><button id="alertSetup">產生提醒設定</button> <button id="alertStop">停用查詢</button><div id="alertGuide" hidden><p>① 複製下方指令給 Muse。② 只在 Muse 的安全憑證欄位提供專用金鑰，請勿貼進對話或提供管理密碼。</p><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button> <button id="copyKey">複製專用金鑰</button></div></details>',
+    '<details id="alerts" class="muse"><summary>Muse 待審提醒設定</summary><p id="alertStatus" role="status">正在查詢…</p><button id="checkAlerts">檢查連線狀態</button><p>這是定期查詢，需另外在手機 Muse 完成設定。專用金鑰只能查詢待審件數和最新序號。重新產生會停用原金鑰。</p><button id="alertSetup">產生專用金鑰</button> <button id="alertStop">停用查詢</button><div id="alertGuide" hidden><p>請在離開此頁前複製專用金鑰，貼到 Muse 安全頁面的 alertKey 欄位。不要貼進對話。</p><button class="primary" id="copyKey">複製專用金鑰</button><p role="status" id="keyStatus"></p><details><summary>需要建立連接器時才展開</summary><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button></details></div></details>',
   );
   async function refreshAlerts() {
     const state = await api("admin/review-alerts");
@@ -664,10 +662,11 @@ async function panel() {
     $("#alertStop").hidden = !state.enabled;
     $("#alertSetup").textContent = state.enabled
       ? "重新產生金鑰"
-      : "產生提醒設定";
+      : "產生專用金鑰";
   }
   bind("#checkAlerts", refreshAlerts);
-  if (location.hash === "#alerts") $("#alerts").open = true;
+  if (location.hash === "#alerts" || path === "/alert-key")
+    $("#alerts").open = true;
   refreshAlerts().catch(() => {
     $("#alertStatus").textContent = "無法取得連線狀態，請重試。";
   });
@@ -683,7 +682,8 @@ async function panel() {
       return;
     alertKey = (await api("admin/review-alerts", {})).key;
     $("#alertGuide textarea").value =
-      "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 15 分鐘或支援的最短間隔查一次。首次有待審案件或最新序號 last 增加時，請通知我目前有幾件待審，並附上 review 審核連結。沒有新案件時不用通知。如果不支援請明確告知。";
+      "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 180 分鐘查一次。首次有待審案件或最新序號 last 增加時，請通知我目前有幾件待審，並附上 review 審核連結。沒有新案件時不用通知。如果不支援請明確告知。";
+    $("#keyStatus").textContent = "";
     $("#alertGuide").hidden = false;
     await refreshAlerts();
   });
@@ -693,7 +693,7 @@ async function panel() {
   });
   bind("#copyKey", async () => {
     await navigator.clipboard.writeText(alertKey);
-    alert("已複製專用金鑰，僅限安全憑證欄位使用");
+    $("#keyStatus").textContent = "已複製，請切回 Muse 的安全頁面貼上。";
   });
   bind("#alertStop", async () => {
     if (
@@ -706,6 +706,12 @@ async function panel() {
       alert("已停用");
     }
   });
+}
+async function panel() {
+  const cases = await api("admin/submissions");
+  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
+  bind("#new", () => editor());
+  alertSettings();
   bind("#logout", async () => {
     await api("logout", {});
     location.reload();
@@ -752,6 +758,17 @@ async function panel() {
 async function start() {
   const data = await api("restaurants");
   admin = data.admin;
+  if (path === "/alert-key") {
+    if (!admin) return gate();
+    main.innerHTML =
+      '<h1>Muse 提醒金鑰</h1><a href="/admin">返回管理後台</a> <button id="logout">登出</button>';
+    alertSettings();
+    bind("#logout", async () => {
+      await api("logout", {});
+      location.replace("/");
+    });
+    return;
+  }
   window.photos = data.photos;
   window.museReady = data.museReady;
   rows = data.rows.filter((r) => management || path === "/manage" || r.active);
