@@ -247,7 +247,35 @@ function editor(r = {}, item) {
       "",
     )}</div><p id="match"></p><button class="primary">${admin ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
-  if (!r.id && !item) addImport(f);
+  if (!r.id && !item) addImport(f, admin);
+  if (!admin && !r.id && !item) {
+    box
+      .querySelector("h2")
+      .insertAdjacentHTML(
+        "afterend",
+        '<details id="ownerSwitch"><summary>切換為丹尼</summary><form><input type="password" name="password" placeholder="管理通關碼" required><button class="primary">保留草稿並切換</button></form></details>',
+      );
+    bind(
+      "#ownerSwitch form",
+      async (ev) => {
+        const result = await api("login", {
+          password: ev.target.elements.password.value,
+        });
+        if (result.role !== "owner-code")
+          throw Error("目前仍是朋友身分，請使用管理通關碼。");
+        const draft = read(f);
+        const pasted = box.querySelector(".muse textarea")?.value;
+        await start();
+        const next = $("#edit");
+        for (const k of ["name", "branch", "address", "cork", "glass"])
+          next.elements.namedItem(k).value = draft[k];
+        next.elements.namedItem("denny").value = draft.comment || "";
+        if (pasted) $("#editor .muse textarea").value = pasted;
+        next.dispatchEvent(new Event("input"));
+      },
+      "onsubmit",
+    );
+  }
   if (admin && window.photos) {
     f.querySelector(".primary").insertAdjacentHTML(
       "beforebegin",
@@ -378,14 +406,14 @@ async function start() {
       location.replace("/");
     });
   }
-  main.addEventListener("click", (ev) => {
+  main.onclick = (ev) => {
     const id = ev.target.dataset.star;
     if (!id) return;
     fav.includes(id) ? fav.splice(fav.indexOf(id), 1) : fav.push(id);
     localStorage.fav = JSON.stringify(fav);
     ev.target.textContent = fav.includes(id) ? "♥" : "♡";
     window.redraw?.();
-  });
+  };
 }
 start().catch((e) => {
   if (!$(".gate")) main.textContent = e.message;

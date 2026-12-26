@@ -51,7 +51,7 @@ export function parseRestaurant(text) {
   for (const label of warnings) delete fields[keys.get(label)];
   return { fields, warnings };
 }
-export function addImport(form) {
+export function addImport(form, admin) {
   const panel = document.createElement("details");
   panel.className = "muse";
   panel.open = location.hash === "#muse";
@@ -71,8 +71,9 @@ export function addImport(form) {
       form.elements.namedItem(k).value = value;
     }
     const notice = document.createElement("p");
-    notice.textContent =
-      "已帶入連結中的餐廳草稿，尚未送出。請核對分店及費用，再填寫暱稱。";
+    notice.textContent = admin
+      ? "已帶入 Muse 草稿。請核對分店與費用，確認後直接發布。"
+      : "已帶入 Muse 草稿。朋友請填寫暱稱送審，丹尼可切換身分直接發布。";
     panel.before(notice);
     history.replaceState(null, "", location.pathname);
     queueMicrotask(() => form.dispatchEvent(new Event("input")));

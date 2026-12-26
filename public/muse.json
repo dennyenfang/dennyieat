@@ -6,7 +6,7 @@
     "/api/draft": {
       "post": {
         "operationId": "createRestaurantDraft",
-        "description": "只建立草稿。將 reviewUrl 原樣回傳給使用者點選，使用者自行通關、確認與送件。不要傳入個人資訊或密碼。不確定或附條件的費用請省略。",
+        "description": "只建立草稿，不要詢問暱稱或通關碼。丹尼在網站驗證後免填暱稱直接發布。將 reviewUrl 原樣回傳給使用者點選，使用者自行通關、確認與送件。不要傳入個人資訊或密碼。不確定或附條件的費用請省略。",
         "security": [],
         "requestBody": {
           "required": true,
