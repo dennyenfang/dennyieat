@@ -45,15 +45,50 @@ function bind(selector, fn, event = "onclick") {
       }
     };
 }
+const nickKey = "dennyieat.friendNickname";
+function rememberNick(value) {
+  const nick = value.trim();
+  if (nick) localStorage.setItem(nickKey, nick);
+  else localStorage.removeItem(nickKey);
+}
 function gate() {
   main.innerHTML = `<form class="gate"><img src="/seal.svg" width="94" alt="丹尼老饕方印"><h1>丹尼老饕</h1><em>Denny’s Gourmet</em><p>◇　${management ? "管理後台" : "丹尼的私房餐廳指南"}　◇</p>${management ? '<input required name="user" placeholder="管理者帳號">' : ""}<input required type="password" name="password" placeholder="${management ? "密碼" : "請輸入通關碼"}"><button class="primary">${management ? "登入" : "進入餐廳指南　→"}</button></form>`;
+  if (!management) {
+    $(".gate .primary").insertAdjacentHTML(
+      "beforebegin",
+      '<input id="friendNick" aria-label="朋友暱稱" autocomplete="nickname" maxlength="60" placeholder="朋友暱稱（丹尼免填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
+    );
+  }
   bind(
-    "form",
+    ".gate",
     async (ev) => {
-      await api("login", {
+      const nickname = $("#friendNick")?.value.trim();
+      const result = await api("login", {
         ...Object.fromEntries(new FormData(ev.target)),
         admin: management,
       });
+      if (result.role === "friend") {
+        if (nickname) rememberNick(nickname);
+        else if (!localStorage.getItem(nickKey)) {
+          const form = ev.target;
+          form.querySelector("[name=password]").remove();
+          const input = $("#friendNick");
+          input.required = true;
+          input.pattern = ".*\\S.*";
+          input.placeholder = "請填寫朋友暱稱";
+          form.querySelector("p").textContent = "通關成功，請設定你的暱稱";
+          form.querySelector("button").textContent = "儲存暱稱並進入";
+          form.onsubmit = (event) => {
+            event.preventDefault();
+            if (input.value.trim()) {
+              rememberNick(input.value);
+              location.reload();
+            }
+          };
+          input.focus();
+          return;
+        }
+      }
       location.reload();
     },
     "onsubmit",
@@ -255,6 +290,16 @@ function editor(r = {}, item) {
       "",
     )}</div><p id="match"></p><button class="primary">${admin ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
+  if (!admin) {
+    const nick = f.elements.namedItem("nick");
+    nick.value = localStorage.getItem(nickKey) || "";
+    nick.maxLength = 60;
+    nick.autocomplete = "nickname";
+    nick.insertAdjacentHTML(
+      "afterend",
+      "<small>送審後會記住這次填寫的暱稱。</small>",
+    );
+  }
   if (admin) {
     const source = f.elements.namedItem("source");
     source.insertAdjacentHTML("beforebegin", "<strong>收錄來源 </strong>");
@@ -394,6 +439,7 @@ function editor(r = {}, item) {
           ...b,
           target: r.id || rows.find((x) => x.name.trim() === b.name.trim())?.id,
         });
+        rememberNick(b.nick);
         alert("已送審，案件編號 " + result.id);
       }
       if (f.dataset.pending) {
@@ -499,8 +545,26 @@ async function start() {
     );
     bind("#switch", async () => {
       await api("logout", {});
+      rememberNick("");
       location.replace("/");
     });
+    if (!admin) {
+      $("#switch").insertAdjacentHTML(
+        "beforebegin",
+        '<button id="editNick">設定暱稱</button> ',
+      );
+      bind("#editNick", () => {
+        const next = prompt(
+          "朋友暱稱（最多 60 字，清空可忘記暱稱）",
+          localStorage.getItem(nickKey) || "",
+        );
+        if (next === null) return;
+        if (next.trim().length > 60) throw Error("暱稱請勿超過 60 字");
+        rememberNick(next);
+        const input = $("#edit [name=nick]");
+        if (input) input.value = next.trim();
+      });
+    }
   }
   main.onclick = (ev) => {
     const id = ev.target.dataset.star;

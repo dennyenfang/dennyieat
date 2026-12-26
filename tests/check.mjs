@@ -29,6 +29,7 @@ try {
     : "http://127.0.0.1:8787";
   assert.equal((await p.request.get(url + "/api/restaurants")).status(), 401);
   await p.goto(url);
+  await p.fill("#friendNick", "測試暱稱");
   await p.fill("[name=password]", env.PASSCODE.toUpperCase());
   await p.click(".primary");
   await p.waitForSelector(".row");
@@ -43,6 +44,7 @@ try {
     403,
   );
   await p.goto(url + "/recommend#muse");
+  assert.equal(await p.inputValue("[name=nick]"), "測試暱稱");
   await p.fill(".muse textarea", "店名：測試\n開瓶費：300\n洗杯費：免費");
   await p.click(".muse button:last-of-type");
   assert.equal(await p.inputValue("[name=name]"), "測試");
