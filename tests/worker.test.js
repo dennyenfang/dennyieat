@@ -167,3 +167,17 @@ test("手機貼上資料保留空白與免費差異", () => {
     {},
   );
 });
+test("公開介面只產生連結，不建立案件或接收私人資料", async () => {
+  const { db, call } = fixture();
+  const r = await call("draft", { name: "測試 & 分店", cork: 0 });
+  const { reviewUrl } = await r.json();
+  assert.equal(
+    new URLSearchParams(new URL(reviewUrl).hash.slice(6)).get("name"),
+    "測試 & 分店",
+  );
+  assert.equal(
+    (await call("draft", { name: "測試", nick: "私人" })).status,
+    400,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM submissions").get().n, 0);
+});

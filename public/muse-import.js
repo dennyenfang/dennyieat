@@ -58,6 +58,25 @@ export function addImport(form) {
   panel.innerHTML =
     '<summary>從 MUSE 貼上餐廳資料</summary><p>複製下方指令給 MUSE，再把回覆貼回來。只會填入空白欄位，請核對後再送出。</p><p class="prompt">請把這家店整理成純文字，每行一欄，用冒號分隔。欄位為店名、分店、地址、開瓶費、洗杯費、評論。開瓶費以每瓶、洗杯費以每杯新臺幣整數表示。未知或有條件的費用留白。只保留我提供的評論，勿加入個資。</p><button type="button">複製指令</button><textarea rows="5" aria-label="貼上 MUSE 回覆" placeholder="店名：…&#10;分店：…&#10;地址：…"></textarea><button type="button">填入下方表單</button><p role="status"></p>';
   form.before(panel);
+  if (location.hash.startsWith("#muse?")) {
+    const params = new URLSearchParams(location.hash.slice(6));
+    for (const k of ["name", "branch", "address", "cork", "glass"]) {
+      const value = params.get(k);
+      if (
+        !value ||
+        value.length > 180 ||
+        (["glass", "cork"].includes(k) && !/^\d+$/.test(value))
+      )
+        continue;
+      form.elements.namedItem(k).value = value;
+    }
+    const notice = document.createElement("p");
+    notice.textContent =
+      "已帶入連結中的餐廳草稿，尚未送出。請核對分店及費用，再填寫暱稱。";
+    panel.before(notice);
+    history.replaceState(null, "", location.pathname);
+    queueMicrotask(() => form.dispatchEvent(new Event("input")));
+  }
   const [copy, fill] = panel.querySelectorAll("button"),
     msg = panel.querySelector("[role=status]");
   copy.onclick = async () => {

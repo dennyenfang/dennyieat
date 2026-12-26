@@ -1,0 +1,56 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "丹尼老饕餐廳推薦草稿", "version": "1.0.0" },
+  "servers": [{ "url": "https://dennyieat.iproom.com" }],
+  "paths": {
+    "/api/draft": {
+      "post": {
+        "operationId": "createRestaurantDraft",
+        "description": "只建立草稿。將 reviewUrl 原樣回傳給使用者點選，使用者自行通關、確認與送件。不要傳入個人資訊或密碼。不確定或附條件的費用請省略。",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "description": "店名" },
+                  "branch": { "type": "string", "description": "分店" },
+                  "address": { "type": "string", "description": "店家地址" },
+                  "cork": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "每瓶開瓶費 TWD"
+                  },
+                  "glass": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "每杯洗杯費 TWD"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "未送出的草稿網址",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reviewUrl": { "type": "string", "format": "uri" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

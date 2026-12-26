@@ -39,7 +39,7 @@ export default {
     const sql = (q, ...a) => e.DB.prepare(q).bind(...a);
     if (
       post &&
-      ((!muse && req.headers.get("origin") !== u.origin) ||
+      ((!muse && p !== "draft" && req.headers.get("origin") !== u.origin) ||
         req.headers.get("content-type") !== "application/json")
     )
       return fail();
@@ -68,6 +68,29 @@ export default {
         now,
       ).first();
       if (n.count > 30) return fail("請稍後再試", 429);
+    }
+    // Stateless link builder. No access to stored restaurants or user identity.
+    if (post && !muse && p === "draft") {
+      const params = new URLSearchParams();
+      if (
+        typeof b.name !== "string" ||
+        !b.name.trim() ||
+        Object.keys(b).some(
+          (k) => !["name", "address", "branch", "glass", "cork"].includes(k),
+        )
+      )
+        return fail("僅接受公開店家欄位", 400);
+      for (const [k, v] of Object.entries(b)) {
+        if (k === "glass" || k === "cork") {
+          if (!Number.isSafeInteger(v) || v < 0)
+            return fail("費用須為非負整數", 400);
+        } else if (typeof v !== "string" || v.length > 180 || /[\r\n]/.test(v))
+          return fail("欄位格式不符", 400);
+        params.set(k, String(v).trim());
+      }
+      return json({
+        reviewUrl: "https://dennyieat.iproom.com/recommend#muse?" + params,
+      });
     }
     const generation = (role) =>
       hash(
