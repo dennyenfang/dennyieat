@@ -51,42 +51,68 @@ export async function lookup(name) {
     )
     .slice(0, 15);
 }
-function suggestion(p) {
-  const category = {
-    italian: "西式",
-    japanese: "日式",
-    chinese: "中式",
-    french: "西式",
-    american: "西式",
-    sushi: "日式",
-  }[p.cuisine];
-  const categories = [
-    p.kind === "restaurant" ? "餐廳" : p.kind === "fast_food" ? "小吃" : "其他",
+export function suggestion(p) {
+  const tags = new Set(p.categories || []);
+  const styles = (p.cuisine || "")
+    .toLowerCase()
+    .split(/[;,]/)
+    .map((x) => x.trim());
+  if (p.kind === "restaurant") tags.add("餐廳");
+  if (["fast_food", "food_court"].includes(p.kind)) tags.add("小吃");
+  const rules = [
+    [
+      "日式",
+      /^(japanese|sushi|ramen|udon|teppanyaki|yakitori|izakaya|soba)$/,
+      /日式|日料|壽司|拉麵|居酒屋|日本料理/,
+    ],
+    [
+      "中式",
+      /^(chinese|taiwanese|cantonese|dim_sum|sichuan|shanghai|hakka)$/,
+      /中式|粵菜|川菜|台菜|臺菜|客家菜|港式|江浙菜/,
+    ],
+    [
+      "西式",
+      /^(italian|american|french|pizza|burger|steak_house|steak|german|spanish|european|pasta)$/,
+      /西餐|西式|義大利|義式|牛排|法式|美式/,
+    ],
+    [
+      "異國料理",
+      /^(korean|thai|vietnamese|indian|mexican|indonesian|turkish|malaysian|middle_eastern)$/,
+      /韓式|泰式|越式|越南料理|印度料理|墨西哥料理/,
+    ],
+    ["無菜單", /^omakase$/, /無菜單/],
+    ["私廚", /^private_kitchen$/, /私廚/],
+    ["小吃", /^street_food$/, /小吃|鹽酥雞|鹹酥雞|滷肉飯|蚵仔煎/],
   ];
-  if (typeof category === "string") categories.push(category);
+  for (const [type, pattern, byName] of rules)
+    if (styles.some((s) => pattern.test(s)) || byName.test(p.name))
+      tags.add(type);
+  if (!tags.size && p.kind) tags.add("其他");
+  const categories = [...tags];
   const address = p.address || "";
   const city = p.city || address.match(/[\u4e00-\u9fff]{2}[縣市]/)?.[0] || "";
   const district =
     p.district ||
     address.split(/[縣市]/)[1]?.match(/^.{1,3}?[區鄉鎮市]/)?.[0] ||
     "";
-  const query = p.lat && p.lng ? p.lat + "," + p.lng : p.name + address;
-  return {
-    ...p,
-    city,
-    district,
-    categories,
-    map:
-      "https://www.google.com/maps/search/?api=1&query=" +
-      encodeURIComponent(query),
-  };
+  const area = city + district;
+  let full = address;
+  if (area && address && !norm(address).includes(norm(area))) {
+    const zip = address.match(/^\d{3,6}/)?.[0] || "";
+    let road = address.slice(zip.length);
+    for (const prefix of [city, district])
+      if (prefix && norm(road).startsWith(norm(prefix)))
+        road = road.slice(prefix.length);
+    if (!/^[一-龥]{2}[縣市]/.test(road)) full = zip + area + road;
+  }
+  return { ...p, city, district, address: full, categories };
 }
 export function setupSearch(f, rows, admin) {
   const field = (k) => f.elements.namedItem(k);
   const area = document.createElement("section");
   area.className = "lookup";
   area.innerHTML =
-    '<form><label>餐廳或店名<input required maxlength="120" placeholder="例如：鼎泰豐" enterkeyhint="search"></label><button class="primary">搜尋店家</button></form><div role="status"></div><div class="choices"></div><small>資料來源 © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap 貢獻者</a> · <a href="/places/index.json">公開索引</a></small> <button type="button" class="manual">手動填寫</button>';
+    '<form><label>餐廳或店名<input required maxlength="120" placeholder="例如：鼎泰豐" enterkeyhint="search"></label><button class="primary">搜尋店家</button></form><div role="status"></div><div class="choices"></div><small>資料來源 © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap 貢獻者</a> · <a href="https://data.gov.tw/dataset/7441" target="_blank">內政部國土測繪中心</a></small> <button type="button" class="manual">手動填寫</button>';
   f.before(area);
   const input = area.querySelector("input"),
     status = area.querySelector("[role=status]"),
@@ -97,6 +123,7 @@ export function setupSearch(f, rows, admin) {
     timer;
   const open = () => {
     f.hidden = false;
+    if (!f.dataset.selectedName) f.dataset.selectedName = input.value.trim();
     if (!field("name").value) field("name").value = input.value.trim();
     f.dispatchEvent(new Event("input"));
   };
@@ -114,17 +141,20 @@ export function setupSearch(f, rows, admin) {
       "city",
       "district",
       "address",
+      "booking",
+      "intro",
+      "cork",
+      "glass",
       "phone",
       "hours",
-      "lat",
-      "lng",
-      "map",
     ]) {
       const el = field(k);
       if (!el) continue;
       if (k !== "name" && !f.dataset.osm && el.value) continue;
       el.value = data[k] ?? "";
     }
+    f.place = { lat: p.lat, lng: p.lng, address: data.address };
+    f.dataset.selectedName = p.name;
     f.dataset.osm = p.osm;
     for (const el of f.querySelectorAll("[name=categories]"))
       el.checked = data.categories.includes(el.value);
@@ -140,7 +170,16 @@ export function setupSearch(f, rows, admin) {
       p.osm.slice(1);
     link.target = "_blank";
     link.textContent = "查看地圖原始資料";
-    choices.append(link);
+    const summary = document.createElement("p");
+    summary.textContent = [
+      p.name,
+      p.branch,
+      data.address || data.city + data.district,
+      p.phone,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    choices.append(summary, link);
   }
   async function search() {
     clearTimeout(timer);
@@ -212,8 +251,10 @@ export function setupSearch(f, rows, admin) {
       else if (
         found.length === 1 &&
         !f.dataset.osm &&
-        !field("branch").value &&
-        !field("address").value &&
+        (!field("branch").value ||
+          norm(found[0].branch + found[0].name).includes(
+            norm(field("branch").value),
+          )) &&
         (!field("name").value || norm(q) === norm(field("name").value))
       ) {
         choose(found[0]);
@@ -229,11 +270,8 @@ export function setupSearch(f, rows, admin) {
         el.textContent = [
           p.name,
           p.branch,
-          p.address || p.city + p.district,
-          p.phone ||
-            (!p.address && p.lat
-              ? p.lat.toFixed(4) + ", " + p.lng.toFixed(4)
-              : ""),
+          suggestion(p).address || p.city + p.district,
+          p.phone,
         ]
           .filter(Boolean)
           .join(" · ");

@@ -25,7 +25,11 @@ function clean(x, admin) {
   o.branch = branches.shift() || "";
   o.branches = otherBranches(o.branch, ...branches, x.branches);
   if (o.branches.length > 1000) throw Error("分店標籤過長");
-  if (!o.name || (!admin && !o.nick)) throw Error("請填寫必填欄位");
+  if (!o.name)
+    o.name = String(x.searchName || "")
+      .trim()
+      .slice(0, 180);
+  if (!o.name) throw Error("請先搜尋店家");
   if (admin) {
     if (o.source === "推薦餐廳") o.source = "友善推薦";
     if (!sources.includes(o.source) || Array.from(o.intro).length > 50)

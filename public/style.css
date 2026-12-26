@@ -317,3 +317,43 @@ button:disabled {
   font-size: 11px;
   color: #722f37;
 }
+.addressLink {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+.fields .addressLink {
+  font-size: 14px;
+}
+.fields p {
+  margin: 4px 0;
+}
+.quickSubmit {
+  color: white;
+  background: #722f37;
+  border-color: #722f37;
+}
+.fields.essentials {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.essentials label {
+  margin: 0;
+}
+.essentials label:not(:nth-child(2)):not(:nth-child(3)) {
+  grid-column: 1/-1;
+}
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.optional {
+  padding: 10px 0;
+  border-block: 1px solid #dfd3c1;
+}
+#edit button.primary {
+  width: 100%;
+  max-width: 380px;
+}

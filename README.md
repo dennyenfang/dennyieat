@@ -24,3 +24,4 @@ public/places 為公開地圖衍生資料庫，© OpenStreetMap contributors，�
 ## Muse
 手機連接器規格為 /muse.json。多家用頓號分隔，指定「友善推薦」或「丹尼親訪」，每家分別確認。朋友的新店核准後固定為「友善推薦」。
 後台可建立提醒專用金鑰，僅用於 /alerts.json 描述的 GET /api/review-count。撤銷或重新產生會停用舊金鑰。此功能需由 Muse 支援安全儲存 Bearer 金鑰、設定定期任務，與即時通知接收端相互獨立。
+地點索引建立後執行 python scripts/districts.py .tools/town.zip，從內政部國土測繪中心鄉鎮市區界線 TOWN_MOI_1120317 補齊行政區。來源 https://data.gov.tw/dataset/7441 。

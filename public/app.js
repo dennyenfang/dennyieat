@@ -56,7 +56,7 @@ function gate() {
   if (!management) {
     $(".gate .primary").insertAdjacentHTML(
       "beforebegin",
-      '<input id="friendNick" aria-label="朋友暱稱" autocomplete="nickname" maxlength="60" placeholder="朋友暱稱（丹尼免填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
+      '<input id="friendNick" aria-label="朋友暱稱" autocomplete="nickname" maxlength="60" placeholder="朋友暱稱（選填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
     );
   }
   bind(
@@ -67,28 +67,7 @@ function gate() {
         ...Object.fromEntries(new FormData(ev.target)),
         admin: management,
       });
-      if (result.role === "friend") {
-        if (nickname) rememberNick(nickname);
-        else if (!localStorage.getItem(nickKey)) {
-          const form = ev.target;
-          form.querySelector("[name=password]").remove();
-          const input = $("#friendNick");
-          input.required = true;
-          input.pattern = ".*\\S.*";
-          input.placeholder = "請填寫朋友暱稱";
-          form.querySelector("p").textContent = "通關成功，請設定你的暱稱";
-          form.querySelector("button").textContent = "儲存暱稱並進入";
-          form.onsubmit = (event) => {
-            event.preventDefault();
-            if (input.value.trim()) {
-              rememberNick(input.value);
-              location.reload();
-            }
-          };
-          input.focus();
-          return;
-        }
-      }
+      if (result.role === "friend" && nickname) rememberNick(nickname);
       location.reload();
     },
     "onsubmit",
@@ -210,13 +189,23 @@ function list() {
     { timeout: 5000 },
   );
 }
+function addressLink(address) {
+  if (!address?.trim()) return "";
+  return (
+    '<p><a class="addressLink" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=' +
+    encodeURIComponent(address.trim()) +
+    '">' +
+    esc(address) +
+    "</a></p>"
+  );
+}
 function detail(r) {
   if (!r) {
     main.innerHTML += "<p>店家已下架或無法瀏覽。</p>";
     return;
   }
   const url = location.origin + path;
-  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><div>${branches(r)}</div>${r.branches ? "<small>以下資訊與酒類費用以主要分店為準</small><br>" : ""}${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
+  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><div>${branches(r)}</div>${r.branches ? "<small>以下資訊與酒類費用以主要分店為準</small><br>" : ""}${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}${addressLink(r.address)}${esc(r.hours)}<div class="actions">${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
   if (
     [location.origin + "/", location.origin + "/favorites"].includes(
       document.referrer,
@@ -259,10 +248,7 @@ const labels = {
   phone: "電話",
   hours: "營業時間",
   booking: "訂位網址",
-  map: "地圖網址",
   denny: "丹尼評論",
-  lat: "緯度",
-  lng: "經度",
 };
 function editor(r = {}, item) {
   const data = item ? JSON.parse(item.data) : {};
@@ -284,12 +270,63 @@ function editor(r = {}, item) {
     .filter(([k]) => (admin ? k !== "nick" : !["denny"].includes(k)))
     .map(
       ([k, t]) =>
-        `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!admin && r.id && !["name", "branch", "branches"].includes(k) ? "" : v[k])}"></label>`,
+        `<label>${t}<input name="${k}"  value="${esc(!admin && r.id && k === "comment" ? "" : v[k])}"></label>`,
     )
     .join(
       "",
     )}</div><p id="match"></p><button class="primary">${admin ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
+  f.place = { lat: v.lat, lng: v.lng, address: v.address || "" };
+  const addressInput = f.elements.namedItem("address");
+  const preview = document.createElement("div");
+  addressInput.parentElement.append(preview);
+  const showAddress = () => {
+    preview.innerHTML = addressLink(addressInput.value);
+  };
+  f.addEventListener("input", showAddress);
+  showAddress();
+  const fields = f.querySelector(".fields");
+  const compact = document.createElement("div");
+  compact.className = "fields essentials";
+  const secondary = document.createElement("details");
+  secondary.className = "optional";
+  secondary.innerHTML = "<summary>補充資料</summary>";
+  const categoryBlock = document.createElement("div");
+  categoryBlock.className = "categories";
+  categoryBlock.innerHTML = "<strong>分類</strong> ";
+  for (const el of f.querySelectorAll("[name=categories]"))
+    categoryBlock.append(el.parentElement);
+  fields.before(compact, secondary);
+  secondary.append(fields);
+  const basics = ["name", "cork", "glass"];
+  for (const k of basics) compact.append(f.elements.namedItem(k).parentElement);
+  const optional = Array.from(fields.children);
+  const layout = () => {
+    for (const label of optional) {
+      const input = label.querySelector("input");
+      if (input.value.trim() && label.parentElement === fields)
+        compact.append(label);
+    }
+    if (
+      !categoryBlock.isConnected ||
+      categoryBlock.parentElement === secondary
+    ) {
+      if (categoryBlock.querySelector(":checked"))
+        secondary.before(categoryBlock);
+      else secondary.append(categoryBlock);
+    }
+    secondary.hidden =
+      !fields.children.length && categoryBlock.parentElement !== secondary;
+  };
+  f.addEventListener("input", (ev) => {
+    if (ev.target === f) layout();
+  });
+  queueMicrotask(layout);
+  if (!r.id && !item)
+    f.querySelector("button.primary").insertAdjacentHTML(
+      "beforebegin",
+      '<p class="sub">資料可直接送出，未確認的費用請留白。</p>',
+    );
   if (!admin) {
     const nick = f.elements.namedItem("nick");
     nick.value = localStorage.getItem(nickKey) || "";
@@ -338,6 +375,7 @@ function editor(r = {}, item) {
         for (const el of next.querySelectorAll("[name=categories]"))
           el.checked = draft.categories.includes(el.value);
         next.dataset.osm = f.dataset.osm || "";
+        next.place = f.place;
         for (const k of [
           "name",
           "branch",
@@ -349,11 +387,8 @@ function editor(r = {}, item) {
           "district",
           "hours",
           "phone",
-          "map",
           "booking",
           "intro",
-          "lat",
-          "lng",
         ])
           next.elements.namedItem(k).value = draft[k];
         next.elements.namedItem("denny").value = draft.comment || "";
@@ -364,7 +399,7 @@ function editor(r = {}, item) {
     );
   }
   if (admin && window.photos) {
-    f.querySelector(".primary").insertAdjacentHTML(
+    f.querySelector("button.primary:last-of-type").insertAdjacentHTML(
       "beforebegin",
       '<label>照片（最多 2 MB 的 JPEG）<input type="file" id="photo" accept="image/jpeg"></label><input id="license" placeholder="照片授權依據"><hr>',
     );
@@ -387,8 +422,18 @@ function editor(r = {}, item) {
     "#edit",
     async () => {
       const b = read(f);
+      b.name =
+        b.name.trim() ||
+        f.dataset.selectedName ||
+        v.name ||
+        $(".lookup input")?.value.trim() ||
+        "";
       if (item && !r.id) b.source = "友善推薦";
       b.osm = f.dataset.osm || v.osm || "";
+      if (f.place?.address === b.address) {
+        b.lat = f.place.lat;
+        b.lng = f.place.lng;
+      }
       if (admin) {
         const existing =
           !r.id && rows.find((x) => x.name.trim() === b.name.trim());
@@ -401,6 +446,7 @@ function editor(r = {}, item) {
           return;
         if (
           !existing &&
+          (r.id || item || matches().length) &&
           !confirm(
             "確認發布？" + (matches().length ? "請先核對疑似重複品牌。" : ""),
           )
@@ -439,7 +485,7 @@ function editor(r = {}, item) {
           ...b,
           target: r.id || rows.find((x) => x.name.trim() === b.name.trim())?.id,
         });
-        rememberNick(b.nick);
+        if (b.nick) rememberNick(b.nick);
         alert("已送審，案件編號 " + result.id);
       }
       if (f.dataset.pending) {

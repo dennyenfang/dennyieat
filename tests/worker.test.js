@@ -303,3 +303,37 @@ test("同品牌分店標籤去重、保留主要分店與費用", async () => {
     "友善推薦",
   );
 });
+import { suggestion } from "../public/search.js";
+test("選店不補填也能送審與直接新增，未提供資料保持空白", async () => {
+  const { env, call, db } = fixture();
+  const login = async (b) =>
+    (await call("login", b)).headers.get("set-cookie").split(";")[0];
+  const f = await login({ password: env.PASSCODE }),
+    a = await login({
+      admin: true,
+      user: env.ADMIN_USER,
+      password: env.ADMIN_PASSWORD,
+    });
+  const data = suggestion({
+    name: "測試店",
+    kind: "restaurant",
+    cuisine: "japanese;sushi",
+    address: "臺北市大安區測試路1號",
+  });
+  assert.deepEqual(data.categories, ["餐廳", "日式"]);
+  assert.equal(data.city, "臺北市");
+  assert.equal(data.district, "大安區");
+  assert.equal((await call("submissions", data, f)).status, 200);
+  assert.equal(
+    (await call("admin/save", { ...data, source: "丹尼親訪" }, a)).status,
+    200,
+  );
+  for (const table of ["submissions", "restaurants"]) {
+    const row = JSON.parse(db.prepare("SELECT data FROM " + table).get().data);
+    assert.equal(row.intro, "");
+    assert.equal(row.phone, "");
+    assert.equal(row.cork, null);
+    assert.equal(row.glass, null);
+    assert.equal(row.district, "大安區");
+  }
+});
