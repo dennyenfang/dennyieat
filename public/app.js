@@ -1,4 +1,4 @@
-import { cats, fees, sources } from "/shared.js";
+import { cats, fees, feeLabels, sources } from "/shared.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   esc = (v) =>
@@ -60,7 +60,7 @@ function gate() {
 const star = (r) =>
   `<button aria-label="切換收藏" data-star="${r.id}">${fav.includes(r.id) ? "♥" : "♡"}</button>`;
 const tags = (r) =>
-  fees(r)
+  feeLabels(r)
     .map((s) => '<span class="chip">' + s + "</span>")
     .join("");
 const info = (r) =>

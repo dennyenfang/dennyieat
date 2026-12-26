@@ -181,3 +181,18 @@ test("公開介面只產生連結，不建立案件或接收私人資料", async
   );
   assert.equal(db.prepare("SELECT count(*) n FROM submissions").get().n, 0);
 });
+import { feeLabels, fees } from "../public/shared.js";
+test("費用欄位固定顯示，未知不視為免費，洗杯費零元不列入收費篩選", () => {
+  assert.deepEqual(feeLabels({ cork: null, glass: null }), [
+    "開瓶費　—",
+    "洗杯費　—",
+  ]);
+  assert.deepEqual(fees({}), []);
+  assert.deepEqual(feeLabels({ cork: 0, glass: 0 }), ["免開瓶費", "免洗杯費"]);
+  assert.deepEqual(fees({ cork: 0, glass: 0 }), ["免開瓶費"]);
+  assert.deepEqual(fees({ cork: 300, glass: 50 }), [
+    "低開瓶費 $300／瓶",
+    "洗杯費 $50／杯",
+  ]);
+  assert.deepEqual(fees({ cork: 301 }), ["開瓶費 $301／瓶"]);
+});
