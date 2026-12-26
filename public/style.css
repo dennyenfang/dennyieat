@@ -357,3 +357,20 @@ button:disabled {
   width: 100%;
   max-width: 380px;
 }
+.inlineConfirm {
+  background: #fffaf0;
+  border: 1px solid #c5a059;
+  padding: 16px;
+  margin: 12px 0;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.inlineConfirm p {
+  margin: 0 0 12px;
+}
+#edit .inlineConfirm button.primary {
+  width: auto;
+}
+.inlineConfirm button {
+  flex: 1;
+}

@@ -1,3 +1,4 @@
+import { confirmInline } from "./confirm.js";
 import { branchTags, otherBranches } from "./shared.js";
 import { setupSearch } from "./search.js";
 import { cats, fees, feeLabels, sources } from "/shared.js";
@@ -274,7 +275,7 @@ function editor(r = {}, item) {
     )
     .join(
       "",
-    )}</div><p id="match"></p><button class="primary">${admin ? "確認發布" : "送出審核"}</button></form><hr>`;
+    )}</div><p id="match"></p><button class="primary">${admin ? (item ? "核准並發布" : r.id ? "發布修改" : "確認發布") : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
   f.place = { lat: v.lat, lng: v.lng, address: v.address || "" };
   const addressInput = f.elements.namedItem("address");
@@ -421,6 +422,7 @@ function editor(r = {}, item) {
   bind(
     "#edit",
     async () => {
+      if (f.querySelector(".inlineConfirm") || f.dataset.saving) return;
       const b = read(f);
       b.name =
         b.name.trim() ||
@@ -437,49 +439,63 @@ function editor(r = {}, item) {
       if (admin) {
         const existing =
           !r.id && rows.find((x) => x.name.trim() === b.name.trim());
-        if (
-          existing &&
-          !confirm(
-            "已有同名餐廳。確定是同一品牌並只合併分店標籤嗎？原有地址、費用、來源及評論將保留。取消可返回核對。",
+        const button = f.querySelector('button[type="submit"],button.primary');
+        if (existing || r.id || item || matches().length) {
+          const message = existing
+            ? "「" +
+              b.name +
+              "」已收錄。確認為同一品牌後，只合併分店標籤，保留原有地址、費用、來源及評論。"
+            : "確定要發布「" +
+              b.name +
+              "」的資料嗎？" +
+              (matches().length ? "請先核對上方可能重複的品牌。" : "");
+          if (
+            !(await confirmInline(
+              button,
+              message,
+              existing ? "確認合併分店" : "確認發布",
+              f,
+            )) ||
+            !f.isConnected
           )
-        )
-          return;
-        if (
-          !existing &&
-          (r.id || item || matches().length) &&
-          !confirm(
-            "確認發布？" + (matches().length ? "請先核對疑似重複品牌。" : ""),
-          )
-        )
-          return;
-        const file = $("#photo")?.files[0];
-        if (file) {
-          b.license = $("#license").value.trim();
-          if (file.size > 2000000 || file.type !== "image/jpeg" || !b.license)
-            throw Error("請選擇 2 MB 內 JPEG 並填寫授權依據");
-          b.image = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result.split(",")[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          });
+            return;
         }
-        await api("admin/save", {
-          ...(existing
-            ? {
-                ...existing,
-                branches: otherBranches(
-                  existing.branch,
-                  existing.branches,
-                  b.branch,
-                  b.branches,
-                ),
-              }
-            : b),
-          id: existing?.id || r.id,
-          version: existing?.version || r.version,
-          caseId: item?.id,
-        });
+        f.dataset.saving = "true";
+        button.disabled = true;
+        try {
+          const file = $("#photo")?.files[0];
+          if (file) {
+            b.license = $("#license").value.trim();
+            if (file.size > 2000000 || file.type !== "image/jpeg" || !b.license)
+              throw Error("請選擇 2 MB 內 JPEG 並填寫授權依據");
+            b.image = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result.split(",")[1]);
+              reader.onerror = reject;
+              reader.readAsDataURL(file);
+            });
+          }
+          await api("admin/save", {
+            ...(existing
+              ? {
+                  ...existing,
+                  branches: otherBranches(
+                    existing.branch,
+                    existing.branches,
+                    b.branch,
+                    b.branches,
+                  ),
+                }
+              : b),
+            id: existing?.id || r.id,
+            version: existing?.version || r.version,
+            caseId: item?.id,
+          });
+        } catch (error) {
+          delete f.dataset.saving;
+          button.disabled = false;
+          throw error;
+        }
       } else {
         const result = await api("submissions", {
           ...b,
@@ -508,7 +524,14 @@ async function panel() {
   );
   let alertKey;
   bind("#alertSetup", async () => {
-    if (!confirm("要建立唯讀提醒金鑰並停用舊金鑰嗎？")) return;
+    if (
+      !(await confirmInline(
+        $("#alertSetup"),
+        "要建立唯讀提醒金鑰並停用舊金鑰嗎？",
+        "確認建立",
+      ))
+    )
+      return;
     alertKey = (await api("admin/review-alerts", {})).key;
     $("#alertGuide textarea").value =
       "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 15 分鐘或支援的最短間隔查一次。首次有待審案件或最新序號 last 增加時，請通知我目前有幾件待審，並附上 review 審核連結。沒有新案件時不用通知。如果不支援請明確告知。";
@@ -523,7 +546,9 @@ async function panel() {
     alert("已複製專用金鑰，僅限安全憑證欄位使用");
   });
   bind("#alertStop", async () => {
-    if (confirm("停用 Muse 待審查詢？")) {
+    if (
+      await confirmInline($("#alertStop"), "停用 Muse 待審查詢？", "確認停用")
+    ) {
       await api("admin/review-alerts", { revoke: true });
       alertKey = null;
       $("#alertGuide").hidden = true;
@@ -559,7 +584,13 @@ async function panel() {
   rows.forEach((r, i) => {
     bind("#edit" + i, () => editor(r));
     bind("#hide" + i, async () => {
-      if (confirm("確認變更上架狀態？")) {
+      if (
+        await confirmInline(
+          $("#hide" + i),
+          "確定要" + (r.active ? "下架" : "恢復") + "「" + r.name + "」嗎？",
+          r.active ? "確認下架" : "確認恢復",
+        )
+      ) {
         await api("admin/save", { ...r, active: 1 - r.active });
         location.reload();
       }

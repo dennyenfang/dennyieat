@@ -1,3 +1,4 @@
+import { confirmInline } from "./confirm.js";
 const norm = (s) =>
   String(s || "")
     .normalize("NFKC")
@@ -127,11 +128,16 @@ export function setupSearch(f, rows, admin) {
     if (!field("name").value) field("name").value = input.value.trim();
     f.dispatchEvent(new Event("input"));
   };
-  function choose(p) {
+  async function choose(p, anchor) {
     if (
       f.dataset.osm &&
       f.dataset.osm !== p.osm &&
-      !confirm("更換候選店家會替換地址、電話、位置及營業時間，請重新核對費用。")
+      !(await confirmInline(
+        anchor,
+        "更換候選店家會替換地址、電話、位置及營業時間，請重新核對費用。",
+        "確認更換",
+        f,
+      ))
     )
       return;
     const data = suggestion(p);
@@ -275,7 +281,7 @@ export function setupSearch(f, rows, admin) {
         ]
           .filter(Boolean)
           .join(" · ");
-        el.onclick = () => choose(p);
+        el.onclick = () => choose(p, el);
         choices.append(el);
       }
     } catch {
