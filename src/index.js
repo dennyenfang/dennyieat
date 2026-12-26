@@ -244,6 +244,11 @@ export default {
       const { count, last } = await sql(
         "SELECT count(*) AS count,max(rowid) AS last FROM submissions WHERE status='待審'",
       ).first();
+      await sql(
+        "UPDATE review_alerts SET last_checked=? WHERE digest=?",
+        now,
+        await hash(bearer),
+      ).run();
       return json({
         count,
         last,
@@ -334,6 +339,16 @@ export default {
         : fail();
     }
     if (!admin) return fail();
+    if (!muse && !post && p === "admin/review-alerts") {
+      const row = await sql(
+        "SELECT last_checked FROM review_alerts WHERE id=1",
+      ).first();
+      return json({
+        enabled: !!row,
+        lastChecked: row?.last_checked ?? null,
+        push: configured(e),
+      });
+    }
     if (!muse && post && p === "admin/delete") {
       if (!b.id || !Number.isInteger(b.version) || b.confirm !== true)
         return fail("請確認刪除", 400);

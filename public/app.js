@@ -642,12 +642,35 @@ function editor(r = {}, item) {
 }
 async function panel() {
   const cases = await api("admin/submissions");
-  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "MUSE 尚未通知"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
+  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
   bind("#new", () => editor());
   $("#logout").insertAdjacentHTML(
     "afterend",
-    '<details class="muse"><summary>Muse 待審提醒設定</summary><p>這是定期查詢，需另外在手機 Muse 完成設定。專用金鑰只能查詢待審件數和最新序號。重新產生會停用原金鑰。</p><button id="alertSetup">產生提醒設定</button> <button id="alertStop">停用查詢</button><div id="alertGuide" hidden><p>① 複製下方指令給 Muse。② 只在 Muse 的安全憑證欄位提供專用金鑰，請勿貼進對話或提供管理密碼。</p><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button> <button id="copyKey">複製專用金鑰</button></div></details>',
+    '<details id="alerts" class="muse"><summary>Muse 待審提醒設定</summary><p id="alertStatus" role="status">正在查詢…</p><button id="checkAlerts">檢查連線狀態</button><p>這是定期查詢，需另外在手機 Muse 完成設定。專用金鑰只能查詢待審件數和最新序號。重新產生會停用原金鑰。</p><button id="alertSetup">產生提醒設定</button> <button id="alertStop">停用查詢</button><div id="alertGuide" hidden><p>① 複製下方指令給 Muse。② 只在 Muse 的安全憑證欄位提供專用金鑰，請勿貼進對話或提供管理密碼。</p><textarea readonly rows="6"></textarea><button id="copyGuide">複製指令</button> <button id="copyKey">複製專用金鑰</button></div></details>',
   );
+  async function refreshAlerts() {
+    const state = await api("admin/review-alerts");
+    $("#alertStatus").textContent =
+      (state.push ? "已設定即時通知端點。" : "即時通知未連接。") +
+      (state.enabled
+        ? state.lastChecked
+          ? "最近成功查詢時間為 " +
+            new Date(state.lastChecked).toLocaleString("zh-TW", {
+              timeZone: "Asia/Taipei",
+            }) +
+            "（台灣時間）。查詢成功不代表手機已收到通知。"
+          : "已建立金鑰，尚未收到成功查詢。"
+        : "尚未設定定期查詢。");
+    $("#alertStop").hidden = !state.enabled;
+    $("#alertSetup").textContent = state.enabled
+      ? "重新產生金鑰"
+      : "產生提醒設定";
+  }
+  bind("#checkAlerts", refreshAlerts);
+  if (location.hash === "#alerts") $("#alerts").open = true;
+  refreshAlerts().catch(() => {
+    $("#alertStatus").textContent = "無法取得連線狀態，請重試。";
+  });
   let alertKey;
   bind("#alertSetup", async () => {
     if (
@@ -662,6 +685,7 @@ async function panel() {
     $("#alertGuide textarea").value =
       "請使用 https://dennyieat.iproom.com/alerts.json 建立丹尼老饕待審提醒連接器，讓我透過安全憑證欄位設定 Bearer 金鑰。請先測試連線，再每 15 分鐘或支援的最短間隔查一次。首次有待審案件或最新序號 last 增加時，請通知我目前有幾件待審，並附上 review 審核連結。沒有新案件時不用通知。如果不支援請明確告知。";
     $("#alertGuide").hidden = false;
+    await refreshAlerts();
   });
   bind("#copyGuide", async () => {
     await navigator.clipboard.writeText($("#alertGuide textarea").value);
@@ -678,6 +702,7 @@ async function panel() {
       await api("admin/review-alerts", { revoke: true });
       alertKey = null;
       $("#alertGuide").hidden = true;
+      await refreshAlerts();
       alert("已停用");
     }
   });

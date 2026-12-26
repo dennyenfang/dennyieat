@@ -8,6 +8,7 @@ function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync("migrations/0001.sql", "utf8"));
   db.exec(readFileSync("migrations/0003_review_alerts.sql", "utf8"));
+  db.exec(readFileSync("migrations/0005_alert_status.sql", "utf8"));
   const env = {
     DB: {
       prepare: (s) => ({
@@ -229,6 +230,11 @@ test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入友善�
   });
   const friend = await login({ password: env.PASSCODE });
   const endpoint = "admin/review-alerts";
+  assert.equal((await call(endpoint, undefined, friend)).status, 403);
+  assert.equal(
+    (await (await call(endpoint, undefined, owner)).json()).enabled,
+    false,
+  );
   assert.equal((await call(endpoint, {}, friend)).status, 403);
   const { key } = await (await call(endpoint, {}, owner)).json();
   const check = () =>
@@ -265,6 +271,9 @@ test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入友善�
     "友善推薦",
   );
   assert.equal((await (await check()).json()).count, 0);
+  assert.ok(
+    (await (await call(endpoint, undefined, owner)).json()).lastChecked > 0,
+  );
   await call(endpoint, { revoke: true }, owner);
   assert.equal((await check()).status, 401);
   const { reviewUrl } = await (
