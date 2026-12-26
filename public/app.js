@@ -247,6 +247,7 @@ function editor(r = {}, item) {
       "",
     )}</div><p id="match"></p><button class="primary">${management ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
+  if (!r.id && !item) addImport(f);
   if (management && window.photos) {
     f.querySelector(".primary").insertAdjacentHTML(
       "beforebegin",
@@ -311,13 +312,19 @@ function editor(r = {}, item) {
 }
 async function panel() {
   const cases = await api("admin/submissions");
-  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article>${esc(c.data)}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
+  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "MUSE 尚未通知"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
   bind("#new", () => editor());
   bind("#logout", async () => {
     await api("logout", {});
     location.reload();
   });
   cases.forEach((c, i) => {
+    if (location.hash.slice(1) === c.id)
+      document.getElementById(c.id)?.scrollIntoView();
+    bind("#retry" + i, async () => {
+      await api("admin/retry", { id: c.id });
+      location.reload();
+    });
     bind("#open" + i, () =>
       editor(
         rows.find((r) => r.id === JSON.parse(c.data).target),
@@ -347,6 +354,7 @@ async function start() {
   const data = await api("restaurants");
   admin = data.admin;
   window.photos = data.photos;
+  window.museReady = data.museReady;
   rows = data.rows.filter((r) => management || r.active);
   if (management && !admin) return gate();
   main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
@@ -370,3 +378,4 @@ async function start() {
 start().catch((e) => {
   if (!$(".gate")) main.textContent = e.message;
 });
+import { addImport } from "./muse-import.js";

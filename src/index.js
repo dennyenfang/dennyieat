@@ -1,4 +1,5 @@
 import { cats, sources, fee } from "../public/shared.js";
+import { authenticate, configured, notify } from "./muse.js";
 const hash = async (s) =>
   Array.from(
     new Uint8Array(
@@ -30,21 +31,23 @@ function clean(x, admin) {
   return { ...o, cork: fee(x.cork), glass: fee(x.glass) };
 }
 export default {
-  async fetch(req, e) {
+  async fetch(req, e, ctx) {
     const u = new URL(req.url),
-      p = u.pathname.slice(5),
+      muse = u.pathname.startsWith("/api/muse/"),
+      p = u.pathname.slice(muse ? 10 : 5),
       post = req.method === "POST";
     const sql = (q, ...a) => e.DB.prepare(q).bind(...a);
     if (
       post &&
-      (req.headers.get("origin") !== u.origin ||
+      ((!muse && req.headers.get("origin") !== u.origin) ||
         req.headers.get("content-type") !== "application/json")
     )
       return fail();
     if (!post && req.method !== "GET") return fail();
-    let b = {};
+    let b = {},
+      body = "";
     if (post) {
-      const body = await req.text();
+      body = await req.text();
       if (body.length > (p === "admin/save" ? 3000000 : 18000))
         return fail("內容過長", 413);
       try {
@@ -72,7 +75,7 @@ export default {
           ? JSON.stringify([e.ADMIN_USER, e.ADMIN_PASSWORD])
           : String(e.PASSCODE).toLowerCase(),
       );
-    if (post && p === "login") {
+    if (!muse && post && p === "login") {
       const role = b.admin ? "admin" : "friend";
       if (
         b.admin
@@ -101,11 +104,13 @@ export default {
     const token = await hash(
       req.headers.get("cookie")?.match(/(?:^|; )dg=([a-f0-9-]+)/)?.[1] || "",
     );
-    const session = await sql(
-      "SELECT * FROM sessions WHERE token=?",
-      token,
-    ).first();
-    if (!session || session.generation !== (await generation(session.role)))
+    const session = muse
+      ? await authenticate(req, e, sql, p, body, b)
+      : await sql("SELECT * FROM sessions WHERE token=?", token).first();
+    if (
+      !session ||
+      (!muse && session.generation !== (await generation(session.role)))
+    )
       return fail("請先通關", 401);
     const admin = session.role === "admin";
     if (post && p === "logout") {
@@ -123,21 +128,44 @@ export default {
       return json({
         admin,
         photos: !!e.PHOTOS,
+        museReady: admin && configured(e),
         rows: rows.map(({ data, ...r }) => ({ ...JSON.parse(data), ...r })),
       });
     }
     if (post && p === "submissions") {
-      const id = crypto.randomUUID();
+      if (
+        muse &&
+        (!/^[a-zA-Z0-9_-]{8,100}$/.test(b.requestId || "") ||
+          !["推薦", "補充", "錯誤回報"].includes(b.type || "推薦"))
+      )
+        return fail("請確認 requestId 和案件類型", 400);
+      const id = muse
+        ? await hash(JSON.stringify([session.actor, b.requestId]))
+        : crypto.randomUUID();
       try {
         b = clean(b, false);
       } catch (err) {
         return fail(err.message, 400);
       }
-      await sql(
-        "INSERT INTO submissions(id,data) VALUES(?,?)",
+      const added = await sql(
+        "INSERT OR IGNORE INTO submissions(id,data) VALUES(?,?) RETURNING id",
         id,
         JSON.stringify(b),
-      ).run();
+      ).first();
+      if (!added) {
+        const prior = await sql(
+          "SELECT data FROM submissions WHERE id=?",
+          id,
+        ).first();
+        return prior?.data === JSON.stringify(b)
+          ? json({ id })
+          : fail("案件編號已使用", 409);
+      }
+      if (configured(e)) {
+        const task = notify(e, sql, id);
+        if (ctx) ctx.waitUntil(task);
+        else await task;
+      }
       return json({ id });
     }
     if (!post && p.startsWith("photo/")) {
@@ -157,24 +185,48 @@ export default {
         : fail();
     }
     if (!admin) return fail();
+    if (post && p === "admin/retry") {
+      if (!configured(e)) return fail("MUSE 通知尚未設定", 503);
+      return (await notify(e, sql, b.id))
+        ? json({ id: b.id })
+        : fail("無法重送，請確認案件狀態或稍後再試", 409);
+    }
     if (!post && p === "admin/submissions")
       return json(
         (
           await sql(
-            "SELECT * FROM submissions WHERE status IN ('待審','暫存') ORDER BY rowid DESC",
+            "SELECT s.*,n.sent,n.attempts,n.last_attempt FROM submissions s LEFT JOIN notifications n ON s.id=n.id WHERE s.status IN ('待審','暫存') ORDER BY s.rowid DESC",
           ).all()
         ).results,
       );
     if (post && p === "admin/decision" && ["拒絕", "暫存"].includes(b.status)) {
-      await sql(
-        "UPDATE submissions SET status=? WHERE id=? AND status IN ('待審','暫存')",
+      const changed = await sql(
+        "UPDATE submissions SET status=? WHERE id=? AND status IN ('待審','暫存') RETURNING id",
         b.status,
         b.id,
-      ).run();
+      ).first();
+      if (!changed) return fail("案件已處理或不存在", 409);
       return json({});
     }
     if (post && p === "admin/save") {
-      const id = b.id || crypto.randomUUID(),
+      if (
+        muse &&
+        !b.caseId &&
+        !b.id &&
+        !/^[a-zA-Z0-9_-]{8,100}$/.test(b.requestId || "")
+      )
+        return fail("請提供 requestId", 400);
+      const id =
+          b.id ||
+          (muse
+            ? await hash(
+                JSON.stringify([
+                  "restaurant",
+                  session.actor,
+                  b.caseId || b.requestId,
+                ]),
+              )
+            : crypto.randomUUID()),
         old = await sql("SELECT * FROM restaurants WHERE id=?", id).first();
       let data;
       try {

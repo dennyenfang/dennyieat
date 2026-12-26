@@ -24,7 +24,9 @@ try {
   p.setDefaultTimeout(5000);
   p.on("pageerror", (e) => console.log(e.message));
   p.on("dialog", (d) => d.accept());
-  const url = "http://127.0.0.1:8787";
+  const url = process.env.TEST_PORT
+    ? "http://127.0.0.1:" + Number(process.env.TEST_PORT)
+    : "http://127.0.0.1:8787";
   assert.equal((await p.request.get(url + "/api/restaurants")).status(), 401);
   await p.goto(url);
   await p.fill("[name=password]", env.PASSCODE.toUpperCase());
@@ -40,6 +42,17 @@ try {
     (await p.request.get(url + "/api/admin/submissions")).status(),
     403,
   );
+  await p.goto(url + "/recommend#muse");
+  await p.fill(".muse textarea", "店名：測試\n開瓶費：300\n洗杯費：免費");
+  await p.click(".muse button:last-of-type");
+  assert.equal(await p.inputValue("[name=name]"), "測試");
+  assert.equal(await p.inputValue("[name=cork]"), "300");
+  assert.equal(await p.inputValue("[name=glass]"), "0");
+  assert.equal(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    true,
+  );
+  console.log("手機貼上通過");
   await p.goto(url + "/admin");
   await p.fill("[name=user]", env.ADMIN_USER);
   await p.fill("[name=password]", env.ADMIN_PASSWORD);

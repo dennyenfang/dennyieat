@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "../src/index.js";
-test("通關、審核、版本衝突及隱私", async () => {
+import { signedRequest } from "../src/muse.js";
+function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync("migrations/0001.sql", "utf8"));
   const env = {
@@ -43,6 +44,11 @@ test("通關、審核、版本衝突及隱私", async () => {
       }),
       env,
     );
+  db.exec(readFileSync("migrations/0002_muse.sql", "utf8"));
+  return { db, env, origin, call };
+}
+test("通關、審核、版本衝突及隱私", async () => {
+  const { env, call } = fixture();
   const login = async (b) =>
     (await call("login", b)).headers.get("set-cookie").split(";")[0];
   const f = await login({ password: env.PASSCODE.toUpperCase() }),
@@ -73,4 +79,91 @@ test("通關、審核、版本衝突及隱私", async () => {
   assert.equal((await save(rows[0])).status, 409);
   env.PASSCODE = crypto.randomUUID();
   assert.equal((await call("restaurants", undefined, f)).status, 401);
+});
+
+test("MUSE 送件、拒絕冒用、通知重試、審核與防重播", async (t) => {
+  const { env, db, origin, call } = fixture();
+  const friend = crypto.randomUUID(),
+    admin = crypto.randomUUID(),
+    url = origin + "/api/muse/";
+  const payload = {
+    name: "測試",
+    nick: "私人暱稱",
+    requestId: "example-001",
+    type: "推薦",
+    admin: true,
+  };
+  const send = async (path, b, actor = "friend", secret = friend, time) =>
+    worker.fetch(await signedRequest(url + path, actor, secret, b, time), env);
+  const manage = (path, b) => send("admin/" + path, b, "owner", admin);
+  assert.equal((await send("submissions", payload)).status, 401);
+  Object.assign(env, {
+    MUSE_ADMIN_ID: "owner",
+    MUSE_ADMIN_SECRET: admin,
+    MUSE_FRIEND_SECRET: friend,
+    MUSE_NOTIFY_SECRET: crypto.randomUUID(),
+    MUSE_NOTIFY_URL: "https://example.org/notify",
+  });
+  const events = [];
+  t.mock.method(globalThis, "fetch", async (req) => {
+    const event = await req.json();
+    events.push(event);
+    return events.length === 1
+      ? new Response(null, { status: 503 })
+      : Response.json({ id: event.id });
+  });
+  assert.equal((await send("admin/submissions")).status, 401);
+  assert.equal(
+    (await send("admin/submissions", undefined, "owner", friend)).status,
+    401,
+  );
+  assert.equal(
+    (await send("submissions", payload, "friend", friend, Date.now() - 400000))
+      .status,
+    401,
+  );
+  const req = await signedRequest(
+    url + "submissions",
+    "friend",
+    friend,
+    payload,
+  );
+  const replay = req.clone();
+  const { id } = await (await worker.fetch(req, env)).json();
+  assert.ok(id);
+  assert.equal((await worker.fetch(replay, env)).status, 401);
+  assert.equal((await (await send("submissions", payload)).json()).id, id);
+  assert.equal(
+    (await send("submissions", { ...payload, name: "異動" })).status,
+    409,
+  );
+  assert.equal(events.length, 1);
+  assert.equal(JSON.stringify(events).includes(payload.nick), false);
+  assert.equal((await manage("retry", { id })).status, 200);
+  assert.equal((await manage("retry", { id })).status, 409);
+  assert.equal(events.length, 2);
+  const cases = await (await manage("submissions")).json();
+  assert.equal(cases[0].sent, 1);
+  assert.equal(cases[0].attempts, 2);
+  const accept = { caseId: id, name: payload.name, source: "友善推薦" };
+  assert.equal((await send("admin/save", accept)).status, 401);
+  assert.equal((await manage("save", accept)).status, 200);
+  assert.equal((await manage("save", accept)).status, 409);
+  assert.equal(db.prepare("SELECT count(*) n FROM restaurants").get().n, 1);
+  const login = await call("login", { password: env.PASSCODE });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  await call("submissions", payload, cookie);
+  assert.equal(events.length, 3);
+});
+import { parseRestaurant } from "../public/muse-import.js";
+test("手機貼上資料保留空白與免費差異", () => {
+  const { fields, warnings } = parseRestaurant(
+    "店名：測試\n開瓶費：免開瓶費\n洗杯費：50 元／杯\n暱稱：私人",
+  );
+  assert.deepEqual(fields, { name: "測試", cork: "0", glass: "50" });
+  assert.equal(warnings.length, 0);
+  assert.deepEqual(
+    parseRestaurant("開瓶費：300\n開瓶費：400\n洗杯費：消費滿額免費").fields,
+    {},
+  );
 });

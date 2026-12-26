@@ -228,3 +228,24 @@ button:disabled {
     font-size: 20px;
   }
 }
+.muse {
+  padding: 14px 18px;
+  border: 1px solid #d9cbbb;
+  border-radius: 12px;
+  background: #fffefa;
+}
+.muse summary {
+  font-weight: bold;
+}
+.muse textarea {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+}
+.muse .prompt {
+  font-size: 14px;
+  color: #675344;
+}
+.muse [role="status"] {
+  color: #722f37;
+}
