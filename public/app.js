@@ -1,3 +1,4 @@
+import { branchTags, otherBranches } from "./shared.js";
 import { setupSearch } from "./search.js";
 import { cats, fees, feeLabels, sources } from "/shared.js";
 const $ = (s) => document.querySelector(s),
@@ -60,6 +61,16 @@ function gate() {
 }
 const star = (r) =>
   `<button aria-label="切換收藏" data-star="${r.id}">${fav.includes(r.id) ? "♥" : "♡"}</button>`;
+const branches = (r) =>
+  branchTags(r.branch, r.branches)
+    .map(
+      (name, i) =>
+        '<span class="branch">' +
+        esc(name) +
+        (i === 0 && r.branch ? "<small>主店</small>" : "") +
+        "</span>",
+    )
+    .join(" ");
 const tags = (r) =>
   feeLabels(r)
     .map((s) => '<span class="chip">' + s + "</span>")
@@ -107,7 +118,7 @@ function list() {
     const a = rows.filter(
       (r) =>
         (!mine || fav.includes(r.id)) &&
-        [r.name, r.branch, r.address]
+        [r.name, r.branch, r.branches || "", r.address]
           .join(" ")
           .toLowerCase()
           .includes(b.q.trim().toLowerCase()) &&
@@ -134,7 +145,7 @@ function list() {
       a
         .map(
           (r) =>
-            `<div class="row"><a href="/restaurant/${r.id}"><strong>${esc(r.name)}</strong> ${esc(r.branch)}<div class="sub">${info(r)} ${Number.isFinite(r.distance) ? r.distance.toFixed(1) + " 公里" : ""}</div>${tags(r)}</a>${star(r)}</div>`,
+            `<div class="row"><a href="/restaurant/${r.id}"><strong>${esc(r.name)}</strong> ${branches(r)}<div class="sub">${info(r)} ${Number.isFinite(r.distance) ? r.distance.toFixed(1) + " 公里" : ""}</div>${tags(r)}</a>${star(r)}</div>`,
         )
         .join("") || "<p>目前沒有符合條件的餐廳。</p>";
   }
@@ -170,7 +181,7 @@ function detail(r) {
     return;
   }
   const url = location.origin + path;
-  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><h2>${esc(r.branch)}</h2>${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
+  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><div>${branches(r)}</div>${r.branches ? "<small>以下資訊與酒類費用以主要分店為準</small><br>" : ""}${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
   if (
     [location.origin + "/", location.origin + "/favorites"].includes(
       document.referrer,
@@ -201,6 +212,7 @@ function read(f) {
 const labels = {
   name: "餐廳名稱",
   branch: "主要分店",
+  branches: "其他分店標籤（用頓號分隔）",
   address: "地址",
   cork: "開瓶費／瓶",
   glass: "洗杯費／杯",
@@ -220,7 +232,14 @@ const labels = {
 function editor(r = {}, item) {
   const data = item ? JSON.parse(item.data) : {};
   const v = { ...r };
-  if (item && !r.id) Object.assign(v, data, { source: "推薦餐廳" });
+  if (item && r.id)
+    v.branches = otherBranches(
+      r.branch,
+      r.branches,
+      data.branch,
+      data.branches,
+    );
+  if (item && !r.id) Object.assign(v, data, { source: "友善推薦" });
   if (item && r.id && data.comment)
     v.comment = [r.comment, data.comment].filter(Boolean).join("／");
   const box = $("#editor");
@@ -230,7 +249,7 @@ function editor(r = {}, item) {
     .filter(([k]) => (admin ? k !== "nick" : !["denny"].includes(k)))
     .map(
       ([k, t]) =>
-        `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!admin && r.id && !["name", "branch"].includes(k) ? "" : v[k])}"></label>`,
+        `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!admin && r.id && !["name", "branch", "branches"].includes(k) ? "" : v[k])}"></label>`,
     )
     .join(
       "",
@@ -277,6 +296,7 @@ function editor(r = {}, item) {
         for (const k of [
           "name",
           "branch",
+          "branches",
           "address",
           "cork",
           "glass",
@@ -322,10 +342,20 @@ function editor(r = {}, item) {
     "#edit",
     async () => {
       const b = read(f);
-      if (item && !r.id) b.source = "推薦餐廳";
+      if (item && !r.id) b.source = "友善推薦";
       b.osm = f.dataset.osm || v.osm || "";
       if (admin) {
+        const existing =
+          !r.id && rows.find((x) => x.name.trim() === b.name.trim());
         if (
+          existing &&
+          !confirm(
+            "已有同名餐廳。確定是同一品牌並只合併分店標籤嗎？原有地址、費用、來源及評論將保留。取消可返回核對。",
+          )
+        )
+          return;
+        if (
+          !existing &&
           !confirm(
             "確認發布？" + (matches().length ? "請先核對疑似重複品牌。" : ""),
           )
@@ -344,9 +374,19 @@ function editor(r = {}, item) {
           });
         }
         await api("admin/save", {
-          ...b,
-          id: r.id,
-          version: r.version,
+          ...(existing
+            ? {
+                ...existing,
+                branches: otherBranches(
+                  existing.branch,
+                  existing.branches,
+                  b.branch,
+                  b.branches,
+                ),
+              }
+            : b),
+          id: existing?.id || r.id,
+          version: existing?.version || r.version,
           caseId: item?.id,
         });
       } else {

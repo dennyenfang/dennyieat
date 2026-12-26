@@ -1,3 +1,4 @@
+import { branchTags, otherBranches } from "../public/shared.js";
 import { cats, sources, fee } from "../public/shared.js";
 import { authenticate, configured, notify } from "./muse.js";
 const hash = async (s) =>
@@ -20,8 +21,13 @@ function clean(x, admin) {
     o[k] = String(x[k] ?? "").trim();
     if (o[k].length > 1000) throw Error("欄位過長");
   }
+  const branches = branchTags(o.branch);
+  o.branch = branches.shift() || "";
+  o.branches = otherBranches(o.branch, ...branches, x.branches);
+  if (o.branches.length > 1000) throw Error("分店標籤過長");
   if (!o.name || (!admin && !o.nick)) throw Error("請填寫必填欄位");
   if (admin) {
+    if (o.source === "推薦餐廳") o.source = "友善推薦";
     if (!sources.includes(o.source) || Array.from(o.intro).length > 50)
       throw Error("請確認來源及介紹字數");
   }
@@ -72,15 +78,22 @@ export default {
     }
     // Stateless link builder. No access to stored restaurants or user identity.
     if (post && !muse && p === "draft") {
+      if (b.source === "推薦餐廳") b.source = "友善推薦";
       const params = new URLSearchParams();
       if (
         typeof b.name !== "string" ||
         !b.name.trim() ||
         Object.keys(b).some(
           (k) =>
-            !["name", "address", "branch", "glass", "cork", "source"].includes(
-              k,
-            ),
+            ![
+              "name",
+              "address",
+              "branch",
+              "branches",
+              "glass",
+              "cork",
+              "source",
+            ].includes(k),
         )
       )
         return fail("僅接受公開店家欄位", 400);
@@ -111,7 +124,7 @@ export default {
         return fail("每次限十家，多家請只傳店名與來源", 400);
       params.set("name", names[0]);
       for (const next of names.slice(1)) params.append("next", next);
-      if (names.length > 1 && !b.source) params.set("source", "推薦餐廳");
+      if (names.length > 1 && !b.source) params.set("source", "友善推薦");
       return json({
         reviewUrl: "https://dennyieat.iproom.com/recommend#muse?" + params,
       });
@@ -337,8 +350,13 @@ export default {
       } catch (err) {
         return fail(err.message, 400);
       }
-      if (!old && b.caseId) data.source = "推薦餐廳";
-      if (old) data.photo = JSON.parse(old.data).photo;
+      if (!old && b.caseId) data.source = "友善推薦";
+      if (old) {
+        const prior = JSON.parse(old.data);
+        data.photo = prior.photo;
+        if (!Object.hasOwn(b, "branches"))
+          data.branches = otherBranches(data.branch, prior.branches);
+      }
       if (b.image) {
         if (!e.PHOTOS) return fail("尚未啟用圖片儲存", 503);
         const bytes = Uint8Array.from(atob(b.image), (c) => c.charCodeAt(0));

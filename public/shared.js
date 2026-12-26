@@ -26,4 +26,24 @@ export function fee(v) {
     throw Error("費用請填非負整數");
   return +v;
 }
-export const sources = ["丹尼親訪", "推薦餐廳"];
+export const sources = ["丹尼親訪", "友善推薦"];
+export function branchTags(...values) {
+  const seen = new Set();
+  return values
+    .flatMap((value) => String(value ?? "").split(/[、,，;；\n]/))
+    .map((s) => s.trim())
+    .filter((s) => {
+      const key = s
+        .normalize("NFKC")
+        .replaceAll("臺", "台")
+        .replace(/\s/g, "")
+        .toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+export function otherBranches(main, ...values) {
+  const tags = branchTags(main, ...values);
+  return tags.slice(branchTags(main).length).join("、");
+}

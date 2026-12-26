@@ -301,3 +301,19 @@ button:disabled {
 .lookup + small {
   display: block;
 }
+.branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px;
+  margin: 3px 3px 3px 0;
+  border: 1px solid #c5a059;
+  border-radius: 16px;
+  font-size: 14px;
+  color: #653f30;
+  background: #fffaf0;
+}
+.branch small {
+  font-size: 11px;
+  color: #722f37;
+}

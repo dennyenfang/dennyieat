@@ -22,5 +22,5 @@ Node 24 執行 npm ci。建立不納入 Git 的 .dev.vars，分別設定 PASSCOD
 public/places 為公開地圖衍生資料庫，© OpenStreetMap contributors，依 ODbL 1.0 提供。資料與私人清單分開。使用 Geofabrik Taiwan OSM PBF，安裝 osm-pbf-parser@2.3.0 後執行 node scripts/build-places.cjs taiwan-latest.osm.pbf 重建。搜尋只在瀏覽器比對公開索引，未公開的欄位由使用者補充。
 
 ## Muse
-手機連接器規格為 /muse.json。多家用頓號分隔，指定「推薦餐廳」或「丹尼親訪」，每家分別確認。朋友的新店核准後固定為「推薦餐廳」。
+手機連接器規格為 /muse.json。多家用頓號分隔，指定「友善推薦」或「丹尼親訪」，每家分別確認。朋友的新店核准後固定為「友善推薦」。
 後台可建立提醒專用金鑰，僅用於 /alerts.json 描述的 GET /api/review-count。撤銷或重新產生會停用舊金鑰。此功能需由 Muse 支援安全儲存 Bearer 金鑰、設定定期任務，與即時通知接收端相互獨立。

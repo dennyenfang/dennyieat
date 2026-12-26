@@ -13,7 +13,7 @@
     "/api/draft": {
       "post": {
         "operationId": "createRestaurantDraft",
-        "description": "收到加入推薦清單時 source 用「推薦餐廳」。本人親訪時用「丹尼親訪」。多家店名用頓號分隔，一次最多十家，此時只傳 name、source。網站會逐家搜尋讓使用者確認。只建立草稿，不要詢問暱稱或通關碼。丹尼在網站驗證後免填暱稱直接發布。將 reviewUrl 原樣回傳給使用者點選，使用者自行通關、確認與送件。不要傳入個人資訊或密碼。不確定或附條件的費用請省略。",
+        "description": "同一品牌的多家分店只傳一個店名，主要分店填 branch，其他分店填 branches。收到加入推薦清單時 source 用「友善推薦」。本人親訪時用「丹尼親訪」。多家店名用頓號分隔，一次最多十家，此時只傳 name、source。網站會逐家搜尋讓使用者確認。只建立草稿，不要詢問暱稱或通關碼。丹尼在網站驗證後免填暱稱直接發布。將 reviewUrl 原樣回傳給使用者點選，使用者自行通關、確認與送件。不要傳入個人資訊或密碼。不確定或附條件的費用請省略。",
         "security": [],
         "requestBody": {
           "required": true,
@@ -27,6 +27,10 @@
                   "name": {
                     "type": "string",
                     "description": "店名"
+                  },
+                  "branches": {
+                    "type": "string",
+                    "description": "其他分店標籤，用頓號分隔"
                   },
                   "branch": {
                     "type": "string",
@@ -48,7 +52,7 @@
                   },
                   "source": {
                     "type": "string",
-                    "enum": ["丹尼親訪", "推薦餐廳"]
+                    "enum": ["丹尼親訪", "友善推薦"]
                   }
                 }
               }

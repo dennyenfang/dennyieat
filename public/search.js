@@ -164,11 +164,11 @@ export function setupSearch(f, rows, admin) {
       }
       status.textContent = "多家店會逐家搜尋，確認後才發布。";
       const batch = document.createElement("button");
-      batch.textContent = "逐家加入推薦餐廳（" + names.length + " 家）";
+      batch.textContent = "逐家加入友善推薦（" + names.length + " 家）";
       batch.onclick = () => {
         const params = new URLSearchParams({
           name: names[0],
-          source: "推薦餐廳",
+          source: "友善推薦",
         });
         for (const n of names.slice(1)) params.append("next", n);
         location.assign("/recommend#muse?" + params);
@@ -180,9 +180,14 @@ export function setupSearch(f, rows, admin) {
     const known = rows.filter(
       (r) =>
         norm(r.name) &&
-        [norm(r.name), norm(r.name + r.branch)].some(
-          (n) => n.includes(norm(q)) || norm(q).startsWith(n),
-        ),
+        [
+          norm(r.name),
+          norm(r.name + r.branch),
+          ...(r.branches || "")
+            .split("、")
+            .filter(Boolean)
+            .map((b) => norm(r.name + b)),
+        ].some((n) => n.includes(norm(q)) || norm(q).startsWith(n)),
     );
     for (const r of known.slice(0, 6)) {
       const a = document.createElement("a");
@@ -191,7 +196,7 @@ export function setupSearch(f, rows, admin) {
         "已收錄 · " +
         r.name +
         " " +
-        r.branch +
+        [r.branch, r.branches].filter(Boolean).join("、") +
         " " +
         r.address +
         " → " +

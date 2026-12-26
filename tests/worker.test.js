@@ -64,7 +64,7 @@ test("通關、審核、版本衝突及隱私", async () => {
   const data = {
     caseId: id,
     name: "測試",
-    source: "推薦餐廳",
+    source: "友善推薦",
     cork: 0,
     glass: 30,
     nick: "私人暱稱",
@@ -146,7 +146,7 @@ test("MUSE 送件、拒絕冒用、通知重試、審核與防重播", async (t)
   const cases = await (await manage("submissions")).json();
   assert.equal(cases[0].sent, 1);
   assert.equal(cases[0].attempts, 2);
-  const accept = { caseId: id, name: payload.name, source: "推薦餐廳" };
+  const accept = { caseId: id, name: payload.name, source: "友善推薦" };
   assert.equal((await send("admin/save", accept)).status, 401);
   assert.equal((await manage("save", accept)).status, 200);
   assert.equal((await manage("save", accept)).status, 409);
@@ -217,7 +217,7 @@ test("管理通關碼直接發布、登出與換碼失效，普通通關碼無�
     assert.equal((await call("login", { password: "incorrect" })).status, 401);
   assert.equal((await call("login", { password: "incorrect" })).status, 429);
 });
-test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入推薦餐廳", async () => {
+test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入友善推薦", async () => {
   const { env, call, origin, db } = fixture();
   const login = async (b) =>
     (await call("login", b)).headers.get("set-cookie").split(";")[0];
@@ -261,16 +261,45 @@ test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入推薦�
   );
   assert.equal(
     JSON.parse(db.prepare("SELECT data FROM restaurants").get().data).source,
-    "推薦餐廳",
+    "友善推薦",
   );
   assert.equal((await (await check()).json()).count, 0);
   await call(endpoint, { revoke: true }, owner);
   assert.equal((await check()).status, 401);
   const { reviewUrl } = await (
-    await call("draft", { name: "XXX、AAA", source: "推薦餐廳" })
+    await call("draft", { name: "XXX、AAA", source: "友善推薦" })
   ).json();
   assert.equal(
     new URLSearchParams(new URL(reviewUrl).hash.slice(6)).get("next"),
     "AAA",
+  );
+});
+test("同品牌分店標籤去重、保留主要分店與費用", async () => {
+  const { env, call } = fixture();
+  const login = await call("login", {
+    admin: true,
+    user: env.ADMIN_USER,
+    password: env.ADMIN_PASSWORD,
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const brand = {
+    name: "測試",
+    source: "丹尼親訪",
+    branch: "信義店",
+    branches: "台中店、臺中店,信義店、台南店",
+    cork: 300,
+  };
+  await call("admin/save", brand, cookie);
+  const { rows } = await (await call("restaurants", undefined, cookie)).json();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].branch, "信義店");
+  assert.equal(rows[0].branches, "台中店、台南店");
+  assert.equal(rows[0].cork, 300);
+  const old = await (
+    await call("draft", { name: "測試", source: "推薦餐廳" })
+  ).json();
+  assert.equal(
+    new URLSearchParams(new URL(old.reviewUrl).hash.slice(6)).get("source"),
+    "友善推薦",
   );
 });

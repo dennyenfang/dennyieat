@@ -4,6 +4,7 @@ const keys = new Map(
     餐廳名稱: "name",
     分店: "branch",
     主要分店: "branch",
+    其他分店: "branches",
     地址: "address",
     開瓶費: "cork",
     洗杯費: "glass",
@@ -60,8 +61,9 @@ export function addImport(form, admin) {
   form.before(panel);
   if (location.hash.startsWith("#muse?")) {
     const params = new URLSearchParams(location.hash.slice(6));
-    const source = params.get("source");
-    if (["丹尼親訪", "推薦餐廳"].includes(source)) {
+    const source =
+      params.get("source") === "推薦餐廳" ? "友善推薦" : params.get("source");
+    if (["丹尼親訪", "友善推薦"].includes(source)) {
       form.dataset.preferred = source;
       if (admin) form.elements.namedItem("source").value = source;
     }
@@ -76,7 +78,14 @@ export function addImport(form, admin) {
       skip.onclick = () => advanceDraft(form);
       panel.before(skip);
     }
-    for (const k of ["name", "branch", "address", "cork", "glass"]) {
+    for (const k of [
+      "name",
+      "branch",
+      "branches",
+      "address",
+      "cork",
+      "glass",
+    ]) {
       const value = params.get(k);
       if (
         !value ||
@@ -128,7 +137,7 @@ export function advanceDraft(form) {
   const [name, ...more] = JSON.parse(form.dataset.pending);
   const params = new URLSearchParams({
     name,
-    source: form.dataset.preferred || "推薦餐廳",
+    source: form.dataset.preferred || "友善推薦",
   });
   for (const n of more) params.append("next", n);
   location.hash = "muse?" + params;
