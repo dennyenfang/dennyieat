@@ -196,3 +196,23 @@ test("費用欄位固定顯示，未知不視為免費，洗杯費零元不列�
   ]);
   assert.deepEqual(fees({ cork: 301 }), ["開瓶費 $301／瓶"]);
 });
+test("管理通關碼直接發布、登出與換碼失效，普通通關碼無法升權", async () => {
+  const { env, call, db } = fixture();
+  env.ADMIN_PASSCODE = crypto.randomUUID();
+  const enter = async (password) =>
+    (await call("login", { password })).headers.get("set-cookie").split(";")[0];
+  const normal = await enter(env.PASSCODE),
+    owner = await enter(env.ADMIN_PASSCODE);
+  const r = { name: "測試店", source: "丹尼親訪" };
+  assert.equal((await call("admin/save", r, normal)).status, 403);
+  assert.equal((await call("admin/save", r, owner)).status, 200);
+  assert.equal(db.prepare("SELECT count(*) n FROM submissions").get().n, 0);
+  await call("logout", {}, owner);
+  assert.equal((await call("restaurants", undefined, owner)).status, 401);
+  const next = await enter(env.ADMIN_PASSCODE);
+  env.ADMIN_PASSCODE = crypto.randomUUID();
+  assert.equal((await call("restaurants", undefined, next)).status, 401);
+  for (let i = 0; i < 5; i++)
+    assert.equal((await call("login", { password: "incorrect" })).status, 401);
+  assert.equal((await call("login", { password: "incorrect" })).status, 429);
+});

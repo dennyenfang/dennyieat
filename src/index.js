@@ -94,22 +94,45 @@ export default {
     }
     const generation = (role) =>
       hash(
-        role === "admin"
-          ? JSON.stringify([e.ADMIN_USER, e.ADMIN_PASSWORD])
-          : String(e.PASSCODE).toLowerCase(),
+        role === "owner-code"
+          ? JSON.stringify([e.ADMIN_PASSCODE, e.ADMIN_PASSWORD])
+          : role === "admin"
+            ? JSON.stringify([e.ADMIN_USER, e.ADMIN_PASSWORD])
+            : String(e.PASSCODE).toLowerCase(),
       );
     if (!muse && post && p === "login") {
-      const role = b.admin ? "admin" : "friend";
+      const password = typeof b.password === "string" ? b.password : "";
+      const friend =
+        !!e.PASSCODE && password.toLowerCase() === e.PASSCODE.toLowerCase();
+      const owner =
+        !friend && !!e.ADMIN_PASSCODE && password === e.ADMIN_PASSCODE;
+      const role = b.admin ? "admin" : owner ? "owner-code" : "friend";
+      const key = "login:" + ip;
+      const failures = await sql(
+        "SELECT count FROM attempts WHERE ip=? AND expires>?",
+        key,
+        now,
+      ).first();
+      if (failures?.count >= 5)
+        return fail("嘗試次數過多，請在 15 分鐘後再試", 429);
       if (
         b.admin
           ? !e.ADMIN_PASSWORD ||
             !e.ADMIN_USER ||
             b.user !== e.ADMIN_USER ||
             b.password !== e.ADMIN_PASSWORD
-          : !e.PASSCODE ||
-            String(b.password || "").toLowerCase() !== e.PASSCODE.toLowerCase()
-      )
+          : !friend && !owner
+      ) {
+        await sql(
+          "INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(ip) DO UPDATE SET count=CASE WHEN expires<=? THEN 1 ELSE count+1 END,expires=excluded.expires",
+          key,
+          now + 900000,
+          now,
+        ).run();
         return fail("驗證失敗，請重新輸入", 401);
+      }
+      if (role !== "friend")
+        await sql("DELETE FROM attempts WHERE ip=?", key).run();
       const token = crypto.randomUUID() + crypto.randomUUID();
       await sql(
         "INSERT INTO sessions VALUES(?,?,?)",
@@ -135,7 +158,7 @@ export default {
       (!muse && session.generation !== (await generation(session.role)))
     )
       return fail("請先通關", 401);
-    const admin = session.role === "admin";
+    const admin = session.role === "admin" || session.role === "owner-code";
     if (post && p === "logout") {
       await sql("DELETE FROM sessions WHERE token=?", token).run();
       return json({});

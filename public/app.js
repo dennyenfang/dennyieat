@@ -169,7 +169,7 @@ function detail(r) {
     return;
   }
   const url = location.origin + path;
-  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><h2>${esc(r.branch)}</h2>${info(r)}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">補充或回報錯誤</a></div></article>`;
+  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><h2>${esc(r.branch)}</h2>${info(r)}<p>${tags(r)}</p>${esc(r.intro)}<p>${esc(r.address)}</p>${esc(r.hours)}<div class="actions"><a class="btn" target="_blank" href="${esc(r.map || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.name + r.branch + r.address))}">地圖</a>${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
   if (
     [location.origin + "/", location.origin + "/favorites"].includes(
       document.referrer,
@@ -223,11 +223,11 @@ function editor(r = {}, item) {
   if (item && r.id && data.comment)
     v.comment = [r.comment, data.comment].filter(Boolean).join("／");
   const box = $("#editor");
-  box.innerHTML = `<h2>${management ? "編輯餐廳" : "推薦餐廳"}</h2>${item ? "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${management ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(r.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>"}<div class="fields">${Object.entries(
+  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(r.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>"}<div class="fields">${Object.entries(
     labels,
   )
     .filter(([k]) =>
-      management
+      admin
         ? k !== "nick"
         : [
             "name",
@@ -241,14 +241,14 @@ function editor(r = {}, item) {
     )
     .map(
       ([k, t]) =>
-        `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!management && r.id && !["name", "branch"].includes(k) ? "" : v[k])}"></label>`,
+        `<label>${t}<input name="${k}" ${["name", "nick"].includes(k) ? "required" : ""} value="${esc(!admin && r.id && !["name", "branch"].includes(k) ? "" : v[k])}"></label>`,
     )
     .join(
       "",
-    )}</div><p id="match"></p><button class="primary">${management ? "確認發布" : "送出審核"}</button></form><hr>`;
+    )}</div><p id="match"></p><button class="primary">${admin ? "確認發布" : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
   if (!r.id && !item) addImport(f);
-  if (management && window.photos) {
+  if (admin && window.photos) {
     f.querySelector(".primary").insertAdjacentHTML(
       "beforebegin",
       '<label>照片（最多 2 MB 的 JPEG）<input type="file" id="photo" accept="image/jpeg"></label><input id="license" placeholder="照片授權依據"><hr>',
@@ -272,7 +272,7 @@ function editor(r = {}, item) {
     "#edit",
     async () => {
       const b = read(f);
-      if (management) {
+      if (admin) {
         if (
           !confirm(
             "確認發布？" + (matches().length ? "請先核對疑似重複品牌。" : ""),
@@ -357,7 +357,7 @@ async function start() {
   window.museReady = data.museReady;
   rows = data.rows.filter((r) => management || r.active);
   if (management && !admin) return gate();
-  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
+  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
   if (management) await panel();
   else if (path === "/recommend")
     editor(
@@ -366,6 +366,18 @@ async function start() {
   else if (path.startsWith("/restaurant/"))
     detail(rows.find((r) => r.id === path.split("/")[2]));
   else list();
+  if (!management) {
+    main.insertAdjacentHTML(
+      "beforeend",
+      '<hr><button id="switch">' +
+        (admin ? "登出管理者" : "切換通關碼") +
+        "</button>",
+    );
+    bind("#switch", async () => {
+      await api("logout", {});
+      location.replace("/");
+    });
+  }
   main.addEventListener("click", (ev) => {
     const id = ev.target.dataset.star;
     if (!id) return;
