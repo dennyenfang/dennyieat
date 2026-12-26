@@ -23,8 +23,9 @@ function fixture() {
       batch: (q) => {
         db.exec("BEGIN");
         try {
-          q.forEach((x) => x.run());
+          const results = q.map((x) => x.run());
           db.exec("COMMIT");
+          return results;
         } catch (e) {
           db.exec("ROLLBACK");
           throw e;
@@ -336,4 +337,49 @@ test("選店不補填也能送審與直接新增，未提供資料保持空白",
     assert.equal(row.glass, null);
     assert.equal(row.district, "大安區");
   }
+});
+test("管理刪除需核對版本及確認，草稿不變更資料，舊表單不能復活店家", async () => {
+  const { db, env, call } = fixture();
+  const login = async (b) =>
+    (await call("login", b)).headers.get("set-cookie").split(";")[0];
+  const owner = await login({
+    admin: true,
+    user: env.ADMIN_USER,
+    password: env.ADMIN_PASSWORD,
+  });
+  const friend = await login({ password: env.PASSCODE });
+  const data = {
+    name: "測試",
+    source: "丹尼親訪",
+    branch: "甲店",
+    branches: "乙店",
+  };
+  const { id } = await (await call("admin/save", data, owner)).json();
+  const payload = { id, confirm: true, version: 1 };
+  for (const action of ["edit", "delete"]) {
+    const { reviewUrl } = await (
+      await call("draft", { name: data.name, action, changes: { cork: 0 } })
+    ).json();
+    const p = new URLSearchParams(new URL(reviewUrl).hash.slice(1));
+    assert.equal(p.get("action"), action);
+    assert.equal(p.get("cork"), action === "edit" ? "0" : null);
+  }
+  assert.equal((await call("admin/delete", payload, friend)).status, 403);
+  assert.equal(
+    (await call("admin/delete", { ...payload, confirm: false }, owner)).status,
+    400,
+  );
+  assert.equal(
+    (await call("admin/delete", { ...payload, version: 2 }, owner)).status,
+    409,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM restaurants").get().n, 1);
+  assert.equal((await call("admin/delete", payload, owner)).status, 200);
+  assert.equal((await call("admin/delete", payload, owner)).status, 409);
+  assert.equal(
+    (await call("admin/save", { ...data, id, version: 1 }, owner)).status,
+    409,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM restaurants").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM audit_log").get().n, 1);
 });

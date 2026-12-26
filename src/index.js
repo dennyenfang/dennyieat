@@ -82,6 +82,47 @@ export default {
     }
     // Stateless link builder. No access to stored restaurants or user identity.
     if (post && !muse && p === "draft") {
+      if (b.action === "edit" || b.action === "delete") {
+        if (typeof b.name !== "string" || !b.name.trim() || b.name.length > 150)
+          return fail("請指定店名", 400);
+        const params = new URLSearchParams({
+          action: b.action,
+          name: b.name.trim(),
+        });
+        if (b.action === "edit") {
+          for (const [k, v] of Object.entries(b.changes || {})) {
+            if (["cork", "glass"].includes(k)) {
+              if (v !== null && (!Number.isSafeInteger(v) || v < 0))
+                return fail("請確認費用", 400);
+            } else if (
+              ![
+                "name",
+                "branch",
+                "branches",
+                "address",
+                "city",
+                "district",
+                "hours",
+                "phone",
+                "booking",
+                "intro",
+                "source",
+              ].includes(k) ||
+              typeof v !== "string" ||
+              v.length > 240
+            )
+              return fail("欄位格式不符", 400);
+            if (k === "source" && !sources.includes(v))
+              return fail("請確認來源", 400);
+            if (k === "booking" && v && !/^https:\/\//i.test(v))
+              return fail("請確認訂位網址", 400);
+            params.set(k === "name" ? "newName" : k, v ?? "");
+          }
+        }
+        return json({
+          reviewUrl: "https://dennyieat.iproom.com/manage#" + params,
+        });
+      }
       if (b.source === "推薦餐廳") b.source = "友善推薦";
       const params = new URLSearchParams();
       if (
@@ -293,6 +334,25 @@ export default {
         : fail();
     }
     if (!admin) return fail();
+    if (!muse && post && p === "admin/delete") {
+      if (!b.id || !Number.isInteger(b.version) || b.confirm !== true)
+        return fail("請確認刪除", 400);
+      const [_, removed] = await e.DB.batch([
+        sql(
+          "INSERT INTO audit_log(restaurant,previous) SELECT id,data FROM restaurants WHERE id=? AND version=?",
+          b.id,
+          b.version,
+        ),
+        sql(
+          "DELETE FROM restaurants WHERE id=? AND version=?",
+          b.id,
+          b.version,
+        ),
+      ]);
+      if (!(removed.meta?.changes ?? removed.changes))
+        return fail("店家已變更或刪除，請重新整理", 409);
+      return json({ deleted: true });
+    }
     if (!muse && post && p === "admin/review-alerts") {
       if (b.revoke === true) {
         await sql("DELETE FROM review_alerts WHERE id=1").run();
@@ -348,6 +408,7 @@ export default {
               )
             : crypto.randomUUID()),
         old = await sql("SELECT * FROM restaurants WHERE id=?", id).first();
+      if (b.id && !old) return fail("找不到原店家，請重新整理", 409);
       let data;
       try {
         data = clean(b, true);

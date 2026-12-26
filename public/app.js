@@ -54,7 +54,8 @@ function rememberNick(value) {
 }
 function gate() {
   main.innerHTML = `<form class="gate"><img src="/seal.svg" width="94" alt="丹尼老饕方印"><h1>丹尼老饕</h1><em>Denny’s Gourmet</em><p>◇　${management ? "管理後台" : "丹尼的私房餐廳指南"}　◇</p>${management ? '<input required name="user" placeholder="管理者帳號">' : ""}<input required type="password" name="password" placeholder="${management ? "密碼" : "請輸入通關碼"}"><button class="primary">${management ? "登入" : "進入餐廳指南　→"}</button></form>`;
-  if (!management) {
+  if (path === "/manage") $(".gate p").textContent = "請使用丹尼管理通關碼";
+  if (!management && path !== "/manage") {
     $(".gate .primary").insertAdjacentHTML(
       "beforebegin",
       '<input id="friendNick" aria-label="朋友暱稱" autocomplete="nickname" maxlength="60" placeholder="朋友暱稱（選填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
@@ -200,6 +201,129 @@ function addressLink(address) {
     "</a></p>"
   );
 }
+
+function deleteControl(container, r) {
+  const button = document.createElement("button");
+  button.className = "deleteRestaurant";
+  button.textContent = "刪除餐廳";
+  container.append(button);
+  button.onclick = async () => {
+    const names = branchTags(r.branch, r.branches).join("、");
+    const ok = await confirmInline(
+      button,
+      "確定刪除「" +
+        r.name +
+        "」" +
+        (names ? "（" + names + "）" : "") +
+        "？整個品牌及所有分店標籤會從清單移除，無法用恢復上架找回。只移除一間分店請改用編輯。",
+      "確認刪除整個品牌",
+    );
+    if (!ok) return;
+    button.disabled = true;
+    try {
+      await api("admin/delete", {
+        id: r.id,
+        version: r.version,
+        confirm: true,
+      });
+      localStorage.fav = JSON.stringify(fav.filter((id) => id !== r.id));
+      location.replace(management ? "/admin" : "/");
+    } catch (err) {
+      button.disabled = false;
+      const note = document.createElement("p");
+      note.textContent = err.message;
+      container.append(note);
+    }
+  };
+}
+function manageFromMuse() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const action = params.get("action"),
+    name = params.get("name")?.trim();
+  const box = $("#editor");
+  if (!name || !["edit", "delete"].includes(action)) {
+    box.textContent = "請從 Muse 開啟店家管理連結。";
+    return;
+  }
+  const norm = (x) =>
+    x.normalize("NFKC").replace(/臺/g, "台").replace(/\s/g, "").toLowerCase();
+  const candidates = rows.filter((r) =>
+    [r.name, ...branchTags(r.branch, r.branches).map((b) => r.name + b)].some(
+      (t) => norm(t).includes(norm(name)),
+    ),
+  );
+  const title = document.createElement("h2");
+  title.textContent =
+    (action === "delete" ? "刪除" : "修改") + "餐廳 · " + name;
+  box.append(title);
+  if (!candidates.length) {
+    box.append("找不到符合的餐廳，請核對店名。");
+    return;
+  }
+  for (const r of candidates) {
+    const row = document.createElement("article");
+    row.className = "row";
+    const label = document.createElement("strong");
+    label.textContent = [
+      r.name,
+      r.branch,
+      r.branches,
+      r.address,
+      r.active ? "" : "已下架",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    row.append(label);
+    box.append(row);
+    if (action === "delete") {
+      deleteControl(row, r);
+      continue;
+    }
+    const button = document.createElement("button");
+    button.textContent = "核對修改內容";
+    row.append(button);
+    button.onclick = () => {
+      editor(r);
+      const f = $("#edit");
+      const summary = document.createElement("section");
+      summary.className = "muse";
+      summary.textContent = "Muse 修改草稿，尚未發布";
+      for (const k of [
+        "newName",
+        "branch",
+        "branches",
+        "address",
+        "city",
+        "district",
+        "hours",
+        "phone",
+        "booking",
+        "intro",
+        "source",
+        "cork",
+        "glass",
+      ]) {
+        if (!params.has(k)) continue;
+        const field = k === "newName" ? "name" : k,
+          el = f.elements.namedItem(field),
+          value = params.get(k);
+        if (!el || el.value === value) continue;
+        if (field === "source" && !sources.includes(value)) continue;
+        const note = document.createElement("p");
+        note.textContent =
+          (labels[field] || "來源") +
+          "　" +
+          (el.value || "空白") +
+          " → " +
+          (value || "空白");
+        summary.append(note);
+        el.value = value;
+      }
+      f.before(summary);
+      f.dispatchEvent(new Event("input"));
+    };
+  }
+}
 function detail(r) {
   if (!r) {
     main.innerHTML += "<p>店家已下架或無法瀏覽。</p>";
@@ -207,6 +331,7 @@ function detail(r) {
   }
   const url = location.origin + path;
   main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><div>${branches(r)}</div>${r.branches ? "<small>以下資訊與酒類費用以主要分店為準</small><br>" : ""}${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}${addressLink(r.address)}${esc(r.hours)}<div class="actions">${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
+  if (admin) deleteControl($("#copy").parentElement, r);
   if (
     [location.origin + "/", location.origin + "/favorites"].includes(
       document.referrer,
@@ -487,6 +612,7 @@ function editor(r = {}, item) {
                   ),
                 }
               : b),
+            active: existing?.active ?? r.active,
             id: existing?.id || r.id,
             version: existing?.version || r.version,
             caseId: item?.id,
@@ -583,6 +709,7 @@ async function panel() {
   });
   rows.forEach((r, i) => {
     bind("#edit" + i, () => editor(r));
+    deleteControl($("#hide" + i).parentElement, r);
     bind("#hide" + i, async () => {
       if (
         await confirmInline(
@@ -602,10 +729,12 @@ async function start() {
   admin = data.admin;
   window.photos = data.photos;
   window.museReady = data.museReady;
-  rows = data.rows.filter((r) => management || r.active);
+  rows = data.rows.filter((r) => management || path === "/manage" || r.active);
+  if (path === "/manage" && !admin) return gate();
   if (management && !admin) return gate();
   main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
   if (management) await panel();
+  else if (path === "/manage") manageFromMuse();
   else if (path === "/recommend")
     editor(
       rows.find((r) => r.id === new URLSearchParams(location.search).get("id")),
@@ -656,3 +785,5 @@ start().catch((e) => {
   if (!$(".gate")) main.textContent = e.message;
 });
 import { addImport, advanceDraft } from "./muse-import.js";
+if (path === "/manage")
+  window.addEventListener("hashchange", () => location.reload());

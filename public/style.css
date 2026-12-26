@@ -374,3 +374,16 @@ button:disabled {
 .inlineConfirm button {
   flex: 1;
 }
+.deleteRestaurant {
+  border-color: #b78d8b;
+  color: #722f37;
+  font-size: 16px !important;
+}
+.row .inlineConfirm,
+.actions .inlineConfirm {
+  width: 100%;
+}
+.inlineConfirm button.primary {
+  background: #722f37;
+  color: white;
+}
