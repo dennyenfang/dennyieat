@@ -205,11 +205,11 @@ function addressLink(address) {
   );
 }
 
-function deleteControl(container, r) {
+function deleteControl(container, r, before) {
   const button = document.createElement("button");
   button.className = "deleteRestaurant";
-  button.textContent = "刪除餐廳";
-  container.append(button);
+  button.textContent = before ? "刪除" : "刪除餐廳";
+  container.insertBefore(button, before || null);
   button.onclick = async () => {
     const names = branchTags(r.branch, r.branches).join("、");
     const ok = await confirmInline(
@@ -727,7 +727,56 @@ function alertSettings() {
 }
 async function panel() {
   const cases = await api("admin/submissions");
-  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${recommender(JSON.parse(c.data))}${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
+  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${recommender(JSON.parse(c.data))}${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><section id="restaurantManager"><h2>餐廳管理</h2>
+<input type="search" id="manageSearch" aria-label="搜尋餐廳" placeholder="搜尋店名、分店、地區或地址">
+<p id="manageCount" role="status"></p>
+${rows
+  .map(
+    (r, i) => `<div class="manageRow" id="manageRow${i}">
+<div class="manageName"><strong>${esc(r.name)}</strong> ${esc(branchTags(r.branch, r.branches).join("、"))}
+${r.active ? "" : "<span>已下架</span>"}
+${r.photo ? "" : `<a target="_blank" rel="noopener noreferrer" title="在 Wikimedia Commons 搜尋，使用前請核對店家與授權" href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&amp;search=${encodeURIComponent([r.name, r.branch].filter(Boolean).join(" "))}">待補圖 · 搜尋照片 ↗</a>`}</div>
+<div class="manageButtons"><button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>
+</div>`,
+  )
+  .join("")}</section>`;
+  const search = $("#manageSearch");
+  const normalize = (value) =>
+    value
+      .normalize("NFKC")
+      .toLowerCase()
+      .replaceAll("臺", "台")
+      .replace(/\s/g, "");
+  const entries = rows.map((r, i) => ({
+    el: $("#manageRow" + i),
+    text: normalize(
+      [
+        r.name,
+        r.branch,
+        r.branches,
+        r.city,
+        r.district,
+        r.address,
+        r.source,
+        r.phone,
+        ...(r.categories || []),
+        r.active ? "已上架" : "已下架",
+      ].join(" "),
+    ),
+  }));
+  search.oninput = () => {
+    $("#restaurantManager .inlineConfirm button")?.click();
+    const terms = search.value.trim().split(/\s+/).map(normalize);
+    let count = 0;
+    for (const { el, text } of entries) {
+      el.hidden = !terms.every((term) => text.includes(term));
+      if (!el.hidden) count++;
+    }
+    $("#manageCount").textContent = count
+      ? "顯示 " + count + " 家，共 " + rows.length + " 家"
+      : "沒有符合的餐廳";
+  };
+  search.oninput();
   bind("#new", () => editor());
   alertSettings();
   bind("#logout", async () => {
@@ -758,7 +807,7 @@ async function panel() {
   });
   rows.forEach((r, i) => {
     bind("#edit" + i, () => editor(r));
-    deleteControl($("#hide" + i).parentElement, r);
+    deleteControl($("#hide" + i).parentElement, r, $("#hide" + i));
     bind("#hide" + i, async () => {
       if (
         await confirmInline(
