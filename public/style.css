@@ -444,3 +444,35 @@ button:disabled {
     width: 100%;
   }
 }
+
+.sourceChoice {
+  display: flex;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 16px 0;
+  min-width: 0;
+}
+.sourceChoice legend {
+  color: #722f37;
+  font-weight: bold;
+  margin-bottom: 6px;
+}
+.sourceChoice label {
+  flex: 1;
+  text-align: center;
+  padding: 10px 2px;
+  border-radius: 8px;
+  border: 1px solid #d9cbbb;
+  cursor: pointer;
+}
+.sourceChoice label:has(:checked) {
+  color: #722f37;
+  background: #f3e4dc;
+  border-color: #722f37;
+  font-weight: bold;
+}
+.sourceChoice input {
+  accent-color: #722f37;
+  margin: 0 5px 0 0;
+}

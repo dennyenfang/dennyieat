@@ -10,9 +10,10 @@ const $ = (s) => document.querySelector(s),
       .replaceAll("<", "&lt;")
       .replaceAll('"', "&quot;")
       .replaceAll(">", "&gt;");
+if (location.pathname === "/favorites")
+  history.replaceState(null, "", "/visited");
 const path = location.pathname,
-  management = path === "/admin",
-  fav = JSON.parse(localStorage.fav || "[]");
+  management = path === "/admin";
 let rows, admin;
 navigator.serviceWorker?.register("/sw.js");
 async function api(p, b) {
@@ -78,8 +79,6 @@ function gate() {
     "onsubmit",
   );
 }
-const star = (r) =>
-  `<button aria-label="切換收藏" data-star="${r.id}">${fav.includes(r.id) ? "♥" : "♡"}</button>`;
 const branches = (r) =>
   branchTags(r.branch, r.branches)
     .map(
@@ -106,8 +105,9 @@ const opt = (a, title) =>
   "</option>" +
   a.map((v) => "<option>" + esc(v) + "</option>").join("");
 function list() {
-  const mine = path === "/favorites";
-  main.innerHTML += `<h1>${mine ? "我的收藏" : "餐廳清單"}</h1><form id="filter"><input type="search" name="q" placeholder="搜尋餐廳、分店或地址"><div class="filters"><select name="city">${opt([...new Set(rows.map((r) => r.city).filter(Boolean))], "全台縣市")}</select><select name="district"></select><select name="source">${opt(sources, "全部來源")}</select><select name="fee">${opt(["免開瓶費", "低開瓶費", "洗杯費"], "酒類費用")}</select></div><details><summary>餐飲類別（可複選）</summary>${checks([])}</details></form><div class="actions"><button id="reset">清除條件</button><small id="count"></small></div><div id="results"></div>`;
+  const visited = path === "/visited";
+  const listRows = visited ? rows.filter((r) => r.source === "丹尼親訪") : rows;
+  main.innerHTML += `<h1>${visited ? "丹尼親訪" : "餐廳清單"}</h1><form id="filter"><input type="search" name="q" placeholder="搜尋餐廳、分店或地址"><div class="filters"><select name="city">${opt([...new Set(listRows.map((r) => r.city).filter(Boolean))], "全台縣市")}</select><select name="district"></select>${visited ? "" : '<select name="source">' + opt(sources, "全部來源") + "</select>"}<select name="fee">${opt(["免開瓶費", "低開瓶費", "洗杯費"], "酒類費用")}</select></div><details><summary>餐飲類別（可複選）</summary>${checks([])}</details></form><div class="actions"><button id="reset">清除條件</button><small id="count"></small></div><div id="results"></div>`;
   const f = $("#filter"),
     key = "filters" + path,
     state = JSON.parse(sessionStorage[key] || "{}");
@@ -116,7 +116,7 @@ function list() {
     f.district.innerHTML = opt(
       [
         ...new Set(
-          rows
+          listRows
             .filter((r) => r.city === f.city.value)
             .map((r) => r.district)
             .filter(Boolean),
@@ -134,9 +134,8 @@ function list() {
   function draw() {
     const b = read(f);
     sessionStorage[key] = JSON.stringify(b);
-    const a = rows.filter(
+    const a = listRows.filter(
       (r) =>
-        (!mine || fav.includes(r.id)) &&
         [r.name, r.branch, r.branches || "", r.address]
           .join(" ")
           .toLowerCase()
@@ -164,7 +163,7 @@ function list() {
       a
         .map(
           (r) =>
-            `<div class="row"><a href="/restaurant/${r.id}"><strong>${esc(r.name)}</strong> ${branches(r)}<div class="sub">${info(r)} ${Number.isFinite(r.distance) ? r.distance.toFixed(1) + " 公里" : ""}</div>${tags(r)}</a>${star(r)}</div>`,
+            `<div class="row"><a href="/restaurant/${r.id}"><strong>${esc(r.name)}</strong> ${branches(r)}<div class="sub">${info(r)} ${Number.isFinite(r.distance) ? r.distance.toFixed(1) + " 公里" : ""}</div>${tags(r)}</a></div>`,
         )
         .join("") || "<p>目前沒有符合條件的餐廳。</p>";
   }
@@ -179,7 +178,6 @@ function list() {
     draw();
   });
   draw();
-  window.redraw = draw;
   if (document.referrer.startsWith(location.origin + "/restaurant/"))
     scrollTo(0, +sessionStorage["y" + path] || 0);
   window.onpagehide = () => {
@@ -229,7 +227,6 @@ function deleteControl(container, r, before) {
         version: r.version,
         confirm: true,
       });
-      localStorage.fav = JSON.stringify(fav.filter((id) => id !== r.id));
       location.replace(management ? "/admin" : "/");
     } catch (err) {
       button.disabled = false;
@@ -333,10 +330,10 @@ function detail(r) {
     return;
   }
   const url = location.origin + path;
-  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><div>${branches(r)}</div>${r.branches ? "<small>以下資訊與酒類費用以主要分店為準</small><br>" : ""}${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}${addressLink(r.address)}${esc(r.hours)}<div class="actions">${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}${star(r)}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
+  main.innerHTML += `<a href="/" id="back">← 返回清單</a><article>${r.photo ? '<img class="photo" alt="店家照片" src="/api/photo/' + r.id + '">' : ""}<h1>${esc(r.name)}</h1><div>${branches(r)}</div>${r.branches ? "<small>以下資訊與酒類費用以主要分店為準</small><br>" : ""}${info(r)}${r.osm ? '<p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a></p>' : ""}<p>${tags(r)}</p>${esc(r.intro)}${addressLink(r.address)}${esc(r.hours)}<div class="actions">${r.phone ? '<a class="btn" href="tel:' + esc(r.phone) + '">' + esc(r.phone) + "</a>" : ""}${r.booking ? '<a class="btn" href="' + esc(r.booking) + '">訂位</a>' : ""}</div><hr>${r.denny ? "<h3>丹尼評論</h3><p>" + esc(r.denny) + "</p>" : ""}${r.comment ? "<h3>推薦人評論</h3><p>" + esc(r.comment) + "</p>" : ""}<div class="actions"><button id="share">分享</button><a class="btn" href="https://line.me/R/share?text=${encodeURIComponent(url)}">LINE</a><button id="copy">複製網址</button><a href="/recommend?id=${r.id}">${admin ? "編輯餐廳" : "補充或回報錯誤"}</a></div></article>`;
   if (admin) deleteControl($("#copy").parentElement, r);
   if (
-    [location.origin + "/", location.origin + "/favorites"].includes(
+    [location.origin + "/", location.origin + "/visited"].includes(
       document.referrer,
     )
   )
@@ -400,7 +397,7 @@ function editor(r = {}, item) {
   if (item && r.id && data.comment)
     v.comment = [r.comment, data.comment].filter(Boolean).join("／");
   const box = $("#editor");
-  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? recommender(data) + "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
+  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? recommender(data) + "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? `<fieldset class="sourceChoice" ${item && !r.id ? "disabled" : ""}><legend>收錄來源</legend>${sources.map((s) => `<label><input type="radio" name="source" value="${s}" ${s === (v.source || sources[0]) ? "checked" : ""}>${s}</label>`).join("")}</fieldset>` + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
     labels,
   )
     .filter(([k]) => (admin ? k !== "nick" : !["denny"].includes(k)))
@@ -475,12 +472,6 @@ function editor(r = {}, item) {
       "<small>僅管理者可見，下次推薦會自動帶入。</small>",
     );
   }
-  if (admin) {
-    const source = f.elements.namedItem("source");
-    source.insertAdjacentHTML("beforebegin", "<strong>收錄來源 </strong>");
-    if (item && !r.id) source.disabled = true;
-  }
-
   if (!r.id && !item) {
     addImport(f, admin);
     setupSearch(f, rows, admin);
@@ -900,7 +891,7 @@ async function start() {
   rows = data.rows.filter((r) => management || path === "/manage" || r.active);
   if (path === "/manage" && !admin) return gate();
   if (management && !admin) return gate();
-  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/favorites", "我的收藏"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
+  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/visited", "丹尼親訪"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
   if (management) await panel();
   else if (path === "/manage") manageFromMuse();
   else if (path === "/recommend")
@@ -941,14 +932,6 @@ async function start() {
       });
     }
   }
-  main.onclick = (ev) => {
-    const id = ev.target.dataset.star;
-    if (!id) return;
-    fav.includes(id) ? fav.splice(fav.indexOf(id), 1) : fav.push(id);
-    localStorage.fav = JSON.stringify(fav);
-    ev.target.textContent = fav.includes(id) ? "♥" : "♡";
-    window.redraw?.();
-  };
 }
 start().catch((e) => {
   if (!$(".gate")) main.textContent = e.message;

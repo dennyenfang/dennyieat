@@ -34,10 +34,12 @@ try {
   await p.click(".primary");
   await p.waitForSelector(".row");
   console.log("餐廳數", await p.locator(".row").count());
-  await p.click("[data-star]");
+  await p.click('nav a[href="/visited"]');
+  assert.equal(await p.innerText("h1"), "丹尼親訪");
+  assert.equal(await p.locator("[data-star]").count(), 0);
   await p.click(".row a");
   await p.waitForSelector("#copy");
-  await p.goto(url + "/favorites");
+  await p.goto(url + "/visited");
   await p.waitForSelector(".row");
   assert.equal(
     (await p.request.get(url + "/api/admin/submissions")).status(),
@@ -60,7 +62,7 @@ try {
   await p.click(".primary");
   await p.click("#edit0");
   await p.waitForSelector("#edit");
-  console.log("通關、收藏、詳細頁、權限及後台通過");
+  console.log("通關、丹尼親訪、詳細頁、權限及後台通過");
 } finally {
   await browser.close();
 }
