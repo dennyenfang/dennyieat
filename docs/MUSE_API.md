@@ -29,3 +29,7 @@ requestId 使用 8 到 100 個英數字、底線或連字號。重送相同送�
 使用 /muse.json 1.2.0 的 createRestaurantDraft，name 為現有店名，action 為 edit 或 delete。編輯時以 changes 物件傳入擬更動的欄位。回傳的 reviewUrl 只打開網站，需管理者選擇店家並確認才寫入。連結中僅應包含可分享的店家資料。一般使用者無法藉此取得店家紀錄或執行操作。
 
 刪除會移除品牌及全部分店標籤，保留異動歷程和送審紀錄。要暫時隱藏請選下架，要移除個別分店請編輯標籤。
+
+## 手機推薦 1.3.0
+
+POST /api/draft 只需傳入 {"name":"鼎泰豐"}。單店查詢回傳公開圖資候選 candidates（最多六筆）及推薦連結，查無結果仍可用 reviewUrl 開啟草稿。多店依序在網頁搜尋。請勿要求補填資料或將案件視為已送出。通關後才能比對站內資料，朋友點送審，管理者確認發布。更新 public/places 後執行 node scripts/place-pages.mjs 重建頁面索引。

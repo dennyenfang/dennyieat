@@ -468,3 +468,29 @@ test("Muse 逐件審核、合併、隱私與重送", async () => {
   assert.equal(r.branches, "台中店");
   assert.equal(r.nick, undefined);
 });
+
+test("Muse 只傳店名即可搜尋，分店各有連結，查無資料仍可推薦", async () => {
+  const { env, call, db } = fixture();
+  env.ASSETS = {
+    fetch: (url) =>
+      new Response(readFileSync("public" + new URL(url).pathname)),
+  };
+  const result = await (await call("draft", { name: "鼎泰豐" })).json();
+  assert.ok(result.candidates.length > 1);
+  assert.ok(
+    result.candidates.some((x) => x.address.includes("信義路二段194號")),
+  );
+  assert.equal(
+    new Set(result.candidates.map((x) => x.reviewUrl)).size,
+    result.candidates.length,
+  );
+  assert.ok(!result.reviewUrl.includes("place="));
+  const single = await (await call("draft", { name: "鼎泰豐新竹店" })).json();
+  assert.ok(single.reviewUrl.includes("place="));
+  const missing = await (
+    await call("draft", { name: "測試餐廳987654321" })
+  ).json();
+  assert.deepEqual(missing.candidates, []);
+  assert.ok(missing.reviewUrl.includes("987654321"));
+  assert.equal(db.prepare("SELECT count(*) n FROM submissions").get().n, 0);
+});

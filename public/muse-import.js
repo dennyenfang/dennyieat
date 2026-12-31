@@ -61,6 +61,8 @@ export function addImport(form, admin) {
   form.before(panel);
   if (location.hash.startsWith("#muse?")) {
     const params = new URLSearchParams(location.hash.slice(6));
+    form.dataset.museDraft = "1";
+    form.dataset.place = params.get("place") || "";
     const source =
       params.get("source") === "推薦餐廳" ? "友善推薦" : params.get("source");
     if (["丹尼親訪", "友善推薦"].includes(source)) {
@@ -98,7 +100,7 @@ export function addImport(form, admin) {
     const notice = document.createElement("p");
     notice.textContent = admin
       ? "已帶入 Muse 草稿。請核對分店與費用，確認後直接發布。"
-      : "已帶入 Muse 草稿。朋友請填寫暱稱送審，丹尼可切換身分直接發布。";
+      : "已帶入 Muse 草稿，可直接送審。暱稱會自動帶入，沒有也可留白。";
     panel.before(notice);
     history.replaceState(null, "", location.pathname);
     queueMicrotask(() => form.dispatchEvent(new Event("input")));

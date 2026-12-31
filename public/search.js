@@ -1,5 +1,5 @@
 import { confirmInline } from "./confirm.js";
-const norm = (s) =>
+export const norm = (s) =>
   String(s || "")
     .normalize("NFKC")
     .toLowerCase()
@@ -161,13 +161,14 @@ export function setupSearch(f, rows, admin) {
     }
     f.place = { lat: p.lat, lng: p.lng, address: data.address };
     f.dataset.selectedName = p.name;
-    f.dataset.osm = p.osm;
+    f.dataset.osm = p.osm || "";
     for (const el of f.querySelectorAll("[name=categories]"))
       el.checked = data.categories.includes(el.value);
     open();
     status.textContent =
       "已帶入店家資料，請核對分店、開瓶費及洗杯費。查不到的欄位已留白。";
     choices.replaceChildren();
+    if (!p.osm) return;
     const link = document.createElement("a");
     link.href =
       "https://www.openstreetmap.org/" +
@@ -250,12 +251,47 @@ export function setupSearch(f, rows, admin) {
     }
     status.textContent = "搜尋中…";
     try {
+      const selected = /^(\d{1,5})-([nwr]\d+)$/.exec(f.dataset.place || "");
+      delete f.dataset.place;
+      if (selected) {
+        const i = Number(selected[1]);
+        const page = await load(Math.floor(i / 1000)).catch(() => []);
+        if (id !== serial) return;
+        const p = page[i % 1000];
+        if (
+          p?.osm === selected[2] &&
+          norm(p.name + p.branch).startsWith(norm(q))
+        ) {
+          await choose(p);
+          return;
+        }
+      }
+      if (f.dataset.museDraft && norm(q) === norm(field("name").value)) {
+        const exact = known.filter(
+          (r) =>
+            [r.name, r.name + r.branch].some((n) => norm(n) === norm(q)) &&
+            (!field("branch").value ||
+              norm(field("branch").value) === norm(r.branch)) &&
+            (!field("address").value ||
+              norm(field("address").value) === norm(r.address)),
+        );
+        if (exact.length === 1) {
+          await choose(exact[0]);
+          status.textContent =
+            "這家店已收錄，已帶入原有資料。可直接確認或補充資訊。";
+          return;
+        }
+      }
       const found = await lookup(q);
       if (id !== serial) return;
       if (known.length)
         status.textContent = "請先核對已收錄的品牌。其他分店請選擇補充。";
       else if (
         found.length === 1 &&
+        (!f.dataset.museDraft ||
+          [found[0].name, found[0].name + found[0].branch].some(
+            (n) => norm(n) === norm(q),
+          )) &&
         !f.dataset.osm &&
         (!field("branch").value ||
           norm(found[0].branch + found[0].name).includes(
@@ -268,7 +304,7 @@ export function setupSearch(f, rows, admin) {
       } else
         status.textContent = found.length
           ? "請選擇正確的店家與分店。"
-          : "沒有找到相符店家，可直接填寫或換個關鍵字。";
+          : "找不到相符店家，已保留店名，可直接送出。";
       if (!found.length && !known.length) open();
       for (const p of found) {
         const el = document.createElement("button");
@@ -286,7 +322,7 @@ export function setupSearch(f, rows, admin) {
       }
     } catch {
       if (id === serial) {
-        status.textContent = "搜尋暫時無法使用，已保留輸入內容，可手動完成。";
+        status.textContent = "搜尋暫時無法使用，已保留店名，可直接送出。";
         open();
       }
     }

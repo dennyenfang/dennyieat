@@ -1,3 +1,4 @@
+import { candidates } from "./candidates.js";
 import { branchTags, otherBranches } from "../public/shared.js";
 import { cats, sources, fee } from "../public/shared.js";
 import { authenticate, configured, notify } from "./muse.js";
@@ -238,7 +239,8 @@ export default {
     if (
       post &&
       ((!muse && p !== "draft" && req.headers.get("origin") !== u.origin) ||
-        req.headers.get("content-type") !== "application/json")
+        req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+          "application/json")
     )
       return fail();
     if (!post && req.method !== "GET") return fail();
@@ -357,8 +359,19 @@ export default {
       params.set("name", names[0]);
       for (const next of names.slice(1)) params.append("next", next);
       if (names.length > 1 && !b.source) params.set("source", "友善推薦");
+      const choices =
+        names.length === 1
+          ? await candidates(e.ASSETS, u.origin, params).catch(() => [])
+          : [];
+      const unique = choices.filter((x) => x.exact);
       return json({
-        reviewUrl: "https://dennyieat.iproom.com/recommend#muse?" + params,
+        candidates: choices.map(({ exact, ...item }) => item),
+        attribution:
+          "© OpenStreetMap 貢獻者 https://www.openstreetmap.org/copyright",
+        reviewUrl:
+          unique.length === 1 && !b.address
+            ? unique[0].reviewUrl
+            : "https://dennyieat.iproom.com/recommend#muse?" + params,
       });
     }
     const generation = (role) =>
