@@ -408,7 +408,7 @@ function editor(r = {}, item) {
     )
     .join(
       "",
-    )}</div><p id="match"></p><button class="primary">${admin ? (item ? "核准並發布" : r.id ? "發布修改" : "確認發布") : "送出審核"}</button></form><hr>`;
+    )}</div><p id="match"></p><button class="primary">${admin ? (item ? "核准並發布" : r.id ? "發布修改" : "直接發布") : "送出審核"}</button></form><hr>`;
   const f = $("#edit");
   f.place = { lat: v.lat, lng: v.lng, address: v.address || "" };
   const addressInput = f.elements.namedItem("address");
@@ -576,7 +576,7 @@ function editor(r = {}, item) {
         const existing =
           !r.id && rows.find((x) => x.name.trim() === b.name.trim());
         const button = f.querySelector('button[type="submit"],button.primary');
-        if (existing || r.id || item || matches().length) {
+        if (existing || item) {
           const message = existing
             ? "「" +
               b.name +
