@@ -53,13 +53,13 @@ function rememberNick(value) {
   else localStorage.removeItem(nickKey);
 }
 function gate() {
-  main.innerHTML = `<form class="gate"><img src="/seal.svg" width="94" alt="丹尼老饕方印"><h1>丹尼老饕</h1><em>Denny’s Gourmet</em><p>◇　${management ? "管理後台" : "丹尼的私房餐廳指南"}　◇</p>${management ? '<input required name="user" placeholder="管理者帳號">' : ""}<input required type="password" name="password" placeholder="${management ? "密碼" : "請輸入通關碼"}"><button class="primary">${management ? "登入" : "進入餐廳指南　→"}</button></form>`;
+  main.innerHTML = `<form class="gate"><img src="/seal.svg" width="94" alt="丹尼老饕方印"><h1>丹尼老饕</h1><em>Denny’s Gourmet</em><p>◇　${management ? "管理後台" : "丹尼的私房餐廳指南"}　◇</p><input required type="password" name="password" placeholder="${management ? "請輸入管理通關碼" : "請輸入通關碼"}"><button class="primary">${management ? "登入" : "進入餐廳指南　→"}</button></form>`;
   if (path === "/manage" || path === "/alert-key")
     $(".gate p").textContent = "請使用丹尼管理通關碼";
   if (!management && path !== "/manage" && path !== "/alert-key") {
     $(".gate .primary").insertAdjacentHTML(
       "beforebegin",
-      '<input id="friendNick" aria-label="朋友暱稱" autocomplete="nickname" maxlength="60" placeholder="朋友暱稱（選填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
+      '<input id="friendNick" aria-label="我的暱稱" autocomplete="nickname" maxlength="60" placeholder="我的暱稱（選填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
     );
   }
   bind(
@@ -68,7 +68,7 @@ function gate() {
       const nickname = $("#friendNick")?.value.trim();
       const result = await api("login", {
         ...Object.fromEntries(new FormData(ev.target)),
-        admin: management,
+        ownerOnly: management || path === "/manage" || path === "/alert-key",
       });
       if (result.role === "friend" && nickname) rememberNick(nickname);
       location.reload();
@@ -493,7 +493,6 @@ function editor(r = {}, item) {
         const pending = f.dataset.pending,
           preferred = f.dataset.preferred,
           searchText = $(".lookup input").value;
-        const pasted = box.querySelector(".muse textarea")?.value;
         await start();
         const next = $("#edit");
         if (pending) next.dataset.pending = pending;
@@ -519,7 +518,6 @@ function editor(r = {}, item) {
         ])
           next.elements.namedItem(k).value = draft[k];
         next.elements.namedItem("denny").value = draft.comment || "";
-        if (pasted) $("#editor .muse textarea").value = pasted;
         next.dispatchEvent(new Event("input"));
       },
       "onsubmit",
@@ -697,7 +695,11 @@ function alertSettings() {
   });
   bind("#alertStop", async () => {
     if (
-      await confirmInline($("#alertStop"), "停用 Muse 待審查詢與審核？", "確認停用")
+      await confirmInline(
+        $("#alertStop"),
+        "停用 Muse 待審查詢與審核？",
+        "確認停用",
+      )
     ) {
       await api("admin/review-alerts", { revoke: true });
       alertKey = null;
@@ -803,7 +805,7 @@ async function start() {
       );
       bind("#editNick", () => {
         const next = prompt(
-          "朋友暱稱（最多 60 字，清空可忘記暱稱）",
+          "我的暱稱（最多 60 字，清空可忘記暱稱）",
           localStorage.getItem(nickKey) || "",
         );
         if (next === null) return;

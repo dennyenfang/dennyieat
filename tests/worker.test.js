@@ -158,16 +158,22 @@ test("MUSE 送件、拒絕冒用、通知重試、審核與防重播", async (t)
   await call("submissions", payload, cookie);
   assert.equal(events.length, 3);
 });
-import { parseRestaurant } from "../public/muse-import.js";
-test("手機貼上資料保留空白與免費差異", () => {
-  const { fields, warnings } = parseRestaurant(
-    "店名：測試\n開瓶費：免開瓶費\n洗杯費：50 元／杯\n暱稱：私人",
-  );
-  assert.deepEqual(fields, { name: "測試", cork: "0", glass: "50" });
-  assert.equal(warnings.length, 0);
-  assert.deepEqual(
-    parseRestaurant("開瓶費：300\n開瓶費：400\n洗杯費：消費滿額免費").fields,
-    {},
+test("後台僅輸入管理通關碼，朋友無法登入", async () => {
+  const { call, env } = fixture();
+  env.ADMIN_PASSCODE = crypto.randomUUID();
+  const login = (password) => call("login", { ownerOnly: true, password });
+  assert.equal((await login(env.PASSCODE)).status, 401);
+  const r = await login(env.ADMIN_PASSCODE);
+  assert.equal((await r.json()).role, "owner-code");
+  assert.equal(
+    (
+      await call(
+        "admin/submissions",
+        undefined,
+        r.headers.get("set-cookie").split(";")[0],
+      )
+    ).status,
+    200,
   );
 });
 test("公開介面只產生連結，不建立案件或接收私人資料", async () => {

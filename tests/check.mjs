@@ -43,10 +43,9 @@ try {
     (await p.request.get(url + "/api/admin/submissions")).status(),
     403,
   );
-  await p.goto(url + "/recommend#muse");
+  await p.goto(url + "/recommend#muse?name=測試&cork=300&glass=0");
   assert.equal(await p.inputValue("[name=nick]"), "測試暱稱");
-  await p.fill(".muse textarea", "店名：測試\n開瓶費：300\n洗杯費：免費");
-  await p.click(".muse button:last-of-type");
+  assert.equal(await p.locator("#editor .muse textarea").count(), 0);
   assert.equal(await p.inputValue("[name=name]"), "測試");
   assert.equal(await p.inputValue("[name=cork]"), "300");
   assert.equal(await p.inputValue("[name=glass]"), "0");
@@ -54,10 +53,10 @@ try {
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     true,
   );
-  console.log("手機貼上通過");
+  console.log("Muse 草稿通過");
   await p.goto(url + "/admin");
-  await p.fill("[name=user]", env.ADMIN_USER);
-  await p.fill("[name=password]", env.ADMIN_PASSWORD);
+  assert.equal(await p.locator("[name=user]").count(), 0);
+  await p.fill("[name=password]", env.ADMIN_PASSCODE);
   await p.click(".primary");
   await p.click("#edit0");
   await p.waitForSelector("#edit");

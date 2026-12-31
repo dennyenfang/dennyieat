@@ -403,7 +403,7 @@ export default {
             !e.ADMIN_USER ||
             b.user !== e.ADMIN_USER ||
             b.password !== e.ADMIN_PASSWORD
-          : !friend && !owner
+          : !owner && (b.ownerOnly || !friend)
       ) {
         await sql(
           "INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(ip) DO UPDATE SET count=CASE WHEN expires<=? THEN 1 ELSE count+1 END,expires=excluded.expires",
