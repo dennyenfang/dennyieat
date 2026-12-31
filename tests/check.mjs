@@ -46,7 +46,10 @@ try {
     403,
   );
   await p.goto(url + "/recommend#muse?name=測試&cork=300&glass=0");
-  assert.equal(await p.inputValue("[name=nick]"), "測試暱稱");
+  assert.equal(
+    await p.locator("[name=nick], #editNick, #switch, #ownerSwitch").count(),
+    0,
+  );
   assert.equal(await p.locator("#editor .muse textarea").count(), 0);
   assert.equal(await p.inputValue("[name=name]"), "測試");
   assert.equal(await p.inputValue("[name=cork]"), "300");

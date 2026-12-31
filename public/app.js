@@ -367,7 +367,6 @@ const labels = {
   cork: "開瓶費／瓶",
   glass: "洗杯費／杯",
   comment: "推薦人評論",
-  nick: "我的暱稱（必填）",
   city: "縣市",
   district: "行政區",
   intro: "介紹（50 字內）",
@@ -400,7 +399,7 @@ function editor(r = {}, item) {
   box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? recommender(data) + "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? `<fieldset class="sourceChoice" ${item && !r.id ? "disabled" : ""}><legend>收錄來源</legend>${sources.map((s) => `<label><input type="radio" name="source" value="${s}" ${s === (v.source || sources[0]) ? "checked" : ""}>${s}</label>`).join("")}</fieldset>` + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
     labels,
   )
-    .filter(([k]) => (admin ? k !== "nick" : !["denny"].includes(k)))
+    .filter(([k]) => admin || k !== "denny")
     .map(
       ([k, t]) =>
         `<label>${t}<input name="${k}"  value="${esc(!admin && r.id && k === "comment" ? "" : v[k])}"></label>`,
@@ -460,18 +459,6 @@ function editor(r = {}, item) {
       "beforebegin",
       '<p class="sub">資料可直接送出，未確認的費用請留白。</p>',
     );
-  if (!admin) {
-    const nick = f.elements.namedItem("nick");
-    nick.value = localStorage.getItem(nickKey) || "";
-    compact.prepend(nick.parentElement);
-    nick.required = true;
-    nick.maxLength = 60;
-    nick.autocomplete = "nickname";
-    nick.insertAdjacentHTML(
-      "afterend",
-      "<small>僅管理者可見，下次推薦會自動帶入。</small>",
-    );
-  }
   if (!r.id && !item) {
     addImport(f, admin);
     setupSearch(f, rows, admin);
@@ -534,55 +521,6 @@ function editor(r = {}, item) {
         refresh.disabled = false;
       }
     };
-  }
-  if (!admin && !r.id && !item) {
-    box
-      .querySelector("h2")
-      .insertAdjacentHTML(
-        "afterend",
-        '<details id="ownerSwitch"><summary>切換為丹尼</summary><form><input type="password" name="password" placeholder="管理通關碼" required><button class="primary">保留草稿並切換</button></form></details>',
-      );
-    bind(
-      "#ownerSwitch form",
-      async (ev) => {
-        const result = await api("login", {
-          password: ev.target.elements.password.value,
-        });
-        if (result.role !== "owner-code")
-          throw Error("目前仍是朋友身分，請使用管理通關碼。");
-        const draft = read(f);
-        const pending = f.dataset.pending,
-          preferred = f.dataset.preferred,
-          searchText = $(".lookup input").value;
-        await start();
-        const next = $("#edit");
-        if (pending) next.dataset.pending = pending;
-        if (preferred) next.elements.namedItem("source").value = preferred;
-        if (!draft.name) draft.name = searchText;
-        for (const el of next.querySelectorAll("[name=categories]"))
-          el.checked = draft.categories.includes(el.value);
-        next.dataset.osm = f.dataset.osm || "";
-        next.place = f.place;
-        for (const k of [
-          "name",
-          "branch",
-          "branches",
-          "address",
-          "cork",
-          "glass",
-          "city",
-          "district",
-          "hours",
-          "phone",
-          "booking",
-          "intro",
-        ])
-          next.elements.namedItem(k).value = draft[k];
-        next.elements.namedItem("denny").value = draft.comment || "";
-        next.dispatchEvent(new Event("input"));
-      },
-      "onsubmit",
-    );
   }
   if (admin && window.photos) {
     f.querySelector("button.primary:last-of-type").insertAdjacentHTML(
@@ -690,9 +628,9 @@ function editor(r = {}, item) {
       } else {
         const result = await api("submissions", {
           ...b,
+          nick: localStorage.getItem(nickKey),
           target: r.id || rows.find((x) => x.name.trim() === b.name.trim())?.id,
         });
-        if (b.nick) rememberNick(b.nick);
         alert("已送審，案件編號 " + result.id);
       }
       if (f.dataset.pending) {
@@ -894,6 +832,12 @@ async function start() {
   main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "口袋名單"], ["/visited", "丹尼親訪"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
   if (management) await panel();
   else if (path === "/manage") manageFromMuse();
+  else if (
+    path === "/recommend" &&
+    !admin &&
+    !localStorage.getItem(nickKey)?.trim()
+  )
+    return gate();
   else if (path === "/recommend")
     editor(
       rows.find((r) => r.id === new URLSearchParams(location.search).get("id")),
@@ -904,33 +848,13 @@ async function start() {
   if (!management) {
     main.insertAdjacentHTML(
       "beforeend",
-      '<hr><button id="switch">' +
-        (admin ? "登出管理者" : "切換通關碼") +
-        "</button>",
+      '<hr><button id="logout">登出</button>',
     );
-    bind("#switch", async () => {
+    bind("#logout", async () => {
       await api("logout", {});
       rememberNick("");
       location.replace("/");
     });
-    if (!admin) {
-      $("#switch").insertAdjacentHTML(
-        "beforebegin",
-        '<button id="editNick">設定暱稱</button> ',
-      );
-      bind("#editNick", () => {
-        const next = prompt(
-          "我的暱稱（必填，最多 60 字）",
-          localStorage.getItem(nickKey) || "",
-        );
-        if (next === null) return;
-        if (!next.trim()) throw Error("請填寫我的暱稱");
-        if (next.trim().length > 60) throw Error("暱稱請勿超過 60 字");
-        rememberNick(next);
-        const input = $("#edit [name=nick]");
-        if (input) input.value = next.trim();
-      });
-    }
   }
 }
 start().catch((e) => {
