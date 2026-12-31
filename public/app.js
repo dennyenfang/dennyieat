@@ -723,7 +723,7 @@ ${rows
     (r, i) => `<div class="manageRow" id="manageRow${i}">
 <div class="manageName"><strong>${esc(r.name)}</strong> ${esc(branchTags(r.branch, r.branches).join("、"))}
 ${r.active ? "" : "<span>已下架</span>"}
-${r.photo ? "" : `<a target="_blank" rel="noopener noreferrer" title="在 Wikimedia Commons 搜尋，使用前請核對店家與授權" href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&amp;search=${encodeURIComponent([r.name, r.branch].filter(Boolean).join(" "))}">待補圖 · 搜尋照片 ↗</a>`}</div>
+</div>
 <div class="manageButtons"><button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>
 </div>`,
   )

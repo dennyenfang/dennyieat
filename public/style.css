@@ -407,12 +407,6 @@ button:disabled {
 .manageName span {
   color: #786356;
 }
-.manageName a {
-  display: block;
-  width: fit-content;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .manageButtons {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
