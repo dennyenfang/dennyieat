@@ -13,6 +13,14 @@ const headers = { "cache-control": "private,no-store" };
 const json = (v, status = 200, h = {}) =>
   Response.json(v, { status, headers: { ...headers, ...h } });
 const fail = (e = "無法存取", s = 403) => json({ error: e }, s);
+function validNick(nick) {
+  return (
+    typeof nick === "string" &&
+    nick.trim().length > 0 &&
+    nick.trim().length <= 60 &&
+    /[^\s\p{C}\p{M}]/u.test(nick)
+  );
+}
 function clean(x, admin) {
   const o = {};
   for (const k of (admin
@@ -413,6 +421,8 @@ export default {
         ).run();
         return fail("驗證失敗，請重新輸入", 401);
       }
+      if (role === "friend" && !validNick(b.nick))
+        return fail("請填寫我的暱稱（必填，最多 60 字）", 400);
       if (role !== "friend")
         await sql("DELETE FROM attempts WHERE ip=?", key).run();
       const token = crypto.randomUUID() + crypto.randomUUID();
@@ -461,6 +471,8 @@ export default {
       });
     }
     if (post && p === "submissions") {
+      if (!admin && !validNick(b.nick))
+        return fail("請填寫我的暱稱（必填，最多 60 字）", 400);
       if (
         muse &&
         (!/^[a-zA-Z0-9_-]{8,100}$/.test(b.requestId || "") ||

@@ -54,7 +54,7 @@ test("通關、審核、版本衝突及隱私", async () => {
   const { env, call } = fixture();
   const login = async (b) =>
     (await call("login", b)).headers.get("set-cookie").split(";")[0];
-  const f = await login({ password: env.PASSCODE.toUpperCase() }),
+  const f = await login({ nick: "小明", password: env.PASSCODE.toUpperCase() }),
     a = await login({
       admin: true,
       user: "test",
@@ -153,7 +153,7 @@ test("MUSE 送件、拒絕冒用、通知重試、審核與防重播", async (t)
   assert.equal((await manage("save", accept)).status, 200);
   assert.equal((await manage("save", accept)).status, 409);
   assert.equal(db.prepare("SELECT count(*) n FROM restaurants").get().n, 1);
-  const login = await call("login", { password: env.PASSCODE });
+  const login = await call("login", { nick: "小明", password: env.PASSCODE });
   const cookie = login.headers.get("set-cookie").split(";")[0];
   await call("submissions", payload, cookie);
   assert.equal(events.length, 3);
@@ -209,7 +209,14 @@ test("管理通關碼直接發布、登出與換碼失效，普通通關碼無�
   const { env, call, db } = fixture();
   env.ADMIN_PASSCODE = crypto.randomUUID();
   const enter = async (password) =>
-    (await call("login", { password })).headers.get("set-cookie").split(";")[0];
+    (
+      await call("login", {
+        password,
+        nick: password === env.PASSCODE ? "小明" : undefined,
+      })
+    ).headers
+      .get("set-cookie")
+      .split(";")[0];
   const normal = await enter(env.PASSCODE),
     owner = await enter(env.ADMIN_PASSCODE);
   const r = { name: "測試店", source: "丹尼親訪" };
@@ -234,7 +241,7 @@ test("待審查詢僅回傳統計，金鑰可停用；朋友一律歸入友善�
     user: env.ADMIN_USER,
     password: env.ADMIN_PASSWORD,
   });
-  const friend = await login({ password: env.PASSCODE });
+  const friend = await login({ nick: "小明", password: env.PASSCODE });
   const endpoint = "admin/review-alerts";
   assert.equal((await call(endpoint, undefined, friend)).status, 403);
   assert.equal(
@@ -324,7 +331,7 @@ test("選店不補填也能送審與直接新增，未提供資料保持空白",
   const { env, call, db } = fixture();
   const login = async (b) =>
     (await call("login", b)).headers.get("set-cookie").split(";")[0];
-  const f = await login({ password: env.PASSCODE }),
+  const f = await login({ nick: "小明", password: env.PASSCODE }),
     a = await login({
       admin: true,
       user: env.ADMIN_USER,
@@ -339,7 +346,10 @@ test("選店不補填也能送審與直接新增，未提供資料保持空白",
   assert.deepEqual(data.categories, ["餐廳", "日式"]);
   assert.equal(data.city, "臺北市");
   assert.equal(data.district, "大安區");
-  assert.equal((await call("submissions", data, f)).status, 200);
+  assert.equal(
+    (await call("submissions", { ...data, nick: "小明" }, f)).status,
+    200,
+  );
   assert.equal(
     (await call("admin/save", { ...data, source: "丹尼親訪" }, a)).status,
     200,
@@ -362,7 +372,7 @@ test("管理刪除需核對版本及確認，草稿不變更資料，舊表單�
     user: env.ADMIN_USER,
     password: env.ADMIN_PASSWORD,
   });
-  const friend = await login({ password: env.PASSCODE });
+  const friend = await login({ nick: "小明", password: env.PASSCODE });
   const data = {
     name: "測試",
     source: "丹尼親訪",
@@ -499,4 +509,18 @@ test("Muse 只傳店名即可搜尋，分店各有連結，查無資料仍可推
   assert.deepEqual(missing.candidates, []);
   assert.ok(missing.reviewUrl.includes("987654321"));
   assert.equal(db.prepare("SELECT count(*) n FROM submissions").get().n, 0);
+});
+
+test("朋友通關與送審均需暱稱，空白或過長不能送件", async () => {
+  const { env, call, db } = fixture();
+  const login = (nick) => call("login", { password: env.PASSCODE, nick });
+  const cookie = (await login("小明")).headers.get("set-cookie").split(";")[0];
+  for (const nick of [undefined, "   ", "\u200b", "字".repeat(61)]) {
+    assert.equal((await login(nick)).status, 400);
+    assert.equal(
+      (await call("submissions", { name: "店名", nick }, cookie)).status,
+      400,
+    );
+  }
+  assert.equal(db.prepare("select count(*) n from submissions").get().n, 0);
 });

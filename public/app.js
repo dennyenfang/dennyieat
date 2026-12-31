@@ -59,8 +59,9 @@ function gate() {
   if (!management && path !== "/manage" && path !== "/alert-key") {
     $(".gate .primary").insertAdjacentHTML(
       "beforebegin",
-      '<input id="friendNick" aria-label="我的暱稱" autocomplete="nickname" maxlength="60" placeholder="我的暱稱（選填）"><small>暱稱會記在此瀏覽器，推薦時自動帶入，不會公開。</small>',
+      '<input id="friendNick" aria-label="我的暱稱" autocomplete="nickname" maxlength="60" placeholder="我的暱稱（必填）"><small>推薦時自動帶入，僅管理者可見。管理者免填。</small>',
     );
+    $("#friendNick").value = localStorage.getItem(nickKey) || "";
   }
   bind(
     ".gate",
@@ -68,6 +69,7 @@ function gate() {
       const nickname = $("#friendNick")?.value.trim();
       const result = await api("login", {
         ...Object.fromEntries(new FormData(ev.target)),
+        nick: nickname,
         ownerOnly: management || path === "/manage" || path === "/alert-key",
       });
       if (result.role === "friend" && nickname) rememberNick(nickname);
@@ -368,7 +370,7 @@ const labels = {
   cork: "開瓶費／瓶",
   glass: "洗杯費／杯",
   comment: "推薦人評論",
-  nick: "暱稱（僅丹尼可見）",
+  nick: "我的暱稱（必填）",
   city: "縣市",
   district: "行政區",
   intro: "介紹（50 字內）",
@@ -377,6 +379,13 @@ const labels = {
   booking: "訂位網址",
   denny: "丹尼評論",
 };
+function recommender(data) {
+  return (
+    "<p><strong>推薦人　" +
+    esc(data.nick?.trim() || "未提供（舊案件）") +
+    "</strong></p>"
+  );
+}
 function editor(r = {}, item) {
   const data = item ? JSON.parse(item.data) : {};
   const v = { ...r };
@@ -391,7 +400,7 @@ function editor(r = {}, item) {
   if (item && r.id && data.comment)
     v.comment = [r.comment, data.comment].filter(Boolean).join("／");
   const box = $("#editor");
-  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
+  box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? recommender(data) + "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? '<select name="source">' + sources.map((s) => "<option " + (s === v.source ? "selected" : "") + ">" + s + "</option>").join("") + "</select>" + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
     labels,
   )
     .filter(([k]) => (admin ? k !== "nick" : !["denny"].includes(k)))
@@ -457,11 +466,13 @@ function editor(r = {}, item) {
   if (!admin) {
     const nick = f.elements.namedItem("nick");
     nick.value = localStorage.getItem(nickKey) || "";
+    compact.prepend(nick.parentElement);
+    nick.required = true;
     nick.maxLength = 60;
     nick.autocomplete = "nickname";
     nick.insertAdjacentHTML(
       "afterend",
-      "<small>送審後會記住這次填寫的暱稱。</small>",
+      "<small>僅管理者可見，下次推薦會自動帶入。</small>",
     );
   }
   if (admin) {
@@ -576,7 +587,12 @@ function editor(r = {}, item) {
           if (
             !(await confirmInline(
               button,
-              message,
+              item
+                ? "推薦人　" +
+                    (data.nick || "未提供（舊案件）") +
+                    "。" +
+                    message
+                : message,
               existing ? "確認合併分店" : "確認發布",
               f,
             )) ||
@@ -711,7 +727,7 @@ function alertSettings() {
 }
 async function panel() {
   const cases = await api("admin/submissions");
-  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
+  main.innerHTML += `<h1>管理後台</h1><button id="new">新增餐廳</button> <button id="logout">登出</button><hr><h2>待處理案件（${cases.length}）</h2>${cases.map((c, i) => `<article id="${esc(c.id)}">${recommender(JSON.parse(c.data))}${esc(c.data)}<br><small>${c.sent ? "MUSE 已通知" : c.attempts ? "MUSE 通知失敗" : "即時通知未送出"}</small> ${!c.sent && window.museReady ? `<button id="retry${i}">重送通知</button>` : ""}<br><button id="open${i}">審核</button><button id="save${i}">暫存</button><button id="reject${i}">拒絕</button></article>`).join("")}<hr><h2>餐廳管理</h2>${rows.map((r, i) => `<div class="row">${esc(r.name + r.branch)} ${r.photo ? "" : "待補圖"}<button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>`).join("")}`;
   bind("#new", () => editor());
   alertSettings();
   bind("#logout", async () => {
@@ -805,10 +821,11 @@ async function start() {
       );
       bind("#editNick", () => {
         const next = prompt(
-          "我的暱稱（最多 60 字，清空可忘記暱稱）",
+          "我的暱稱（必填，最多 60 字）",
           localStorage.getItem(nickKey) || "",
         );
         if (next === null) return;
+        if (!next.trim()) throw Error("請填寫我的暱稱");
         if (next.trim().length > 60) throw Error("暱稱請勿超過 60 字");
         rememberNick(next);
         const input = $("#edit [name=nick]");

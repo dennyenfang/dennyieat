@@ -40,7 +40,7 @@ export function addImport(form, admin) {
     const notice = document.createElement("p");
     notice.textContent = admin
       ? "已帶入 Muse 草稿。請核對分店與費用，確認後直接發布。"
-      : "已帶入 Muse 草稿，可直接送審。暱稱會自動帶入，沒有也可留白。";
+      : "已帶入 Muse 草稿，請確認推薦資料與暱稱後送審。";
     form.before(notice);
     history.replaceState(null, "", location.pathname);
     queueMicrotask(() => form.dispatchEvent(new Event("input")));
