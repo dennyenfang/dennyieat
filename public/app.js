@@ -203,11 +203,11 @@ function addressLink(address) {
   );
 }
 
-function deleteControl(container, r, before) {
+function deleteControl(container, r) {
   const button = document.createElement("button");
   button.className = "deleteRestaurant";
-  button.textContent = before ? "刪除" : "刪除餐廳";
-  container.insertBefore(button, before || null);
+  button.textContent = "刪除餐廳";
+  container.append(button);
   button.onclick = async () => {
     const names = branchTags(r.branch, r.branches).join("、");
     const ok = await confirmInline(
@@ -641,6 +641,7 @@ function editor(r = {}, item) {
     },
     "onsubmit",
   );
+  if (management && admin && r.id && !item) deleteControl(box, r);
   box.scrollIntoView();
 }
 function alertSettings() {
@@ -721,10 +722,10 @@ async function panel() {
 ${rows
   .map(
     (r, i) => `<div class="manageRow" id="manageRow${i}">
-<div class="manageName"><strong>${esc(r.name)}</strong> ${esc(branchTags(r.branch, r.branches).join("、"))}
+<div class="manageName"><button type="button" id="edit${i}" aria-label="修改${esc(r.name)}">${esc(r.name)}</button> ${esc(branchTags(r.branch, r.branches).join("、"))}
 ${r.active ? "" : "<span>已下架</span>"}
 </div>
-<div class="manageButtons"><button id="edit${i}">修改</button><button id="hide${i}">${r.active ? "下架" : "恢復"}</button></div>
+<button type="button" class="manageStatus" id="hide${i}">${r.active ? "下架" : "恢復"}</button>
 </div>`,
   )
   .join("")}</section>`;
@@ -795,7 +796,6 @@ ${r.active ? "" : "<span>已下架</span>"}
   });
   rows.forEach((r, i) => {
     bind("#edit" + i, () => editor(r));
-    deleteControl($("#hide" + i).parentElement, r, $("#hide" + i));
     bind("#hide" + i, async () => {
       if (
         await confirmInline(
