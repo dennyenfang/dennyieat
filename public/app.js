@@ -107,7 +107,7 @@ const opt = (a, title) =>
 function list() {
   const visited = path === "/visited";
   const listRows = visited ? rows.filter((r) => r.source === "丹尼親訪") : rows;
-  main.innerHTML += `<h1>${visited ? "丹尼親訪" : "餐廳清單"}</h1><form id="filter"><input type="search" name="q" placeholder="搜尋餐廳、分店或地址"><div class="filters"><select name="city">${opt([...new Set(listRows.map((r) => r.city).filter(Boolean))], "全台縣市")}</select><select name="district"></select>${visited ? "" : '<select name="source">' + opt(sources, "全部來源") + "</select>"}<select name="fee">${opt(["免開瓶費", "低開瓶費", "洗杯費"], "酒類費用")}</select></div><details><summary>餐飲類別（可複選）</summary>${checks([])}</details></form><div class="actions"><button id="reset">清除條件</button><small id="count"></small></div><div id="results"></div>`;
+  main.innerHTML += `<h1>${visited ? "丹尼親訪" : "口袋名單"}</h1><form id="filter"><input type="search" name="q" placeholder="搜尋餐廳、分店或地址"><div class="filters"><select name="city">${opt([...new Set(listRows.map((r) => r.city).filter(Boolean))], "全台縣市")}</select><select name="district"></select>${visited ? "" : '<select name="source">' + opt(sources, "全部來源") + "</select>"}<select name="fee">${opt(["免開瓶費", "低開瓶費", "洗杯費"], "酒類費用")}</select></div><details><summary>餐飲類別（可複選）</summary>${checks([])}</details></form><div class="actions"><button id="reset">清除條件</button><small id="count"></small></div><div id="results"></div>`;
   const f = $("#filter"),
     key = "filters" + path,
     state = JSON.parse(sessionStorage[key] || "{}");
@@ -891,7 +891,7 @@ async function start() {
   rows = data.rows.filter((r) => management || path === "/manage" || r.active);
   if (path === "/manage" && !admin) return gate();
   if (management && !admin) return gate();
-  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "餐廳清單"], ["/visited", "丹尼親訪"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
+  main.innerHTML = `<header><a href="/"><img width="54" src="/seal.svg"><strong>丹尼老饕<small>Denny’s Gourmet</small></strong></a><nav>${[["/", "口袋名單"], ["/visited", "丹尼親訪"], ["/recommend", admin ? "新增餐廳" : "推薦餐廳"], ...(admin ? [["/admin", "管理"]] : [])].map(([p, t]) => `<a class="${p === path ? "current" : ""}" href="${p}">${t}</a>`).join("")}</nav></header><section id="editor"></section>`;
   if (management) await panel();
   else if (path === "/manage") manageFromMuse();
   else if (path === "/recommend")
