@@ -6,7 +6,7 @@ export async function candidates(params, provider) {
   const query = [name, branch].filter(Boolean).join(" ");
   const cache = globalThis.caches?.default;
   const key =
-    "https://dennyieat.iproom.com/_search/v6/" +
+    "https://dennyieat.iproom.com/_search/v7/" +
     encodeURIComponent(JSON.stringify([name, branch]));
   const hit = await cache?.match(key);
   if (hit) return hit.json();

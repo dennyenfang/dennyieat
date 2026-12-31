@@ -1,3 +1,4 @@
+import { sameLocation, commonFields, chooseFields } from "./merge.js";
 import { confirmInline } from "./confirm.js";
 import { branchTags, otherBranches } from "./shared.js";
 import { setupSearch, lookup, evidence } from "./search.js";
@@ -92,7 +93,7 @@ const branches = (r) =>
 const tags = (r) =>
   feeLabels(r)
     .map((s) => '<span class="chip">' + s + "</span>")
-    .join("");
+    .join("") + (r.feeNote ? `<div class="sub">${esc(r.feeNote)}</div>` : "");
 const info = (r) =>
   esc(
     [r.city + r.district, ...r.categories, r.source]
@@ -366,6 +367,7 @@ const labels = {
   address: "地址",
   cork: "開瓶費／瓶",
   glass: "洗杯費／杯",
+  feeNote: "自備酒水收費說明",
   comment: "推薦人評論",
   city: "縣市",
   district: "行政區",
@@ -399,7 +401,7 @@ function editor(r = {}, item) {
   box.innerHTML = `<h2>${admin ? (r.id ? "編輯餐廳" : "新增餐廳") : "推薦餐廳"}</h2>${item ? recommender(data) + "<p>原始送件 " + esc(item.data) + "</p>" : ""}<form id="edit">${admin ? `<fieldset class="sourceChoice" ${item && !r.id ? "disabled" : ""}><legend>收錄來源</legend>${sources.map((s) => `<label><input type="radio" name="source" value="${s}" ${s === (v.source || sources[0]) ? "checked" : ""}>${s}</label>`).join("")}</fieldset>` + checks(v.categories || []) : '<select name="type">' + (r.id ? "<option>補充</option><option>錯誤回報</option>" : "<option>推薦</option>") + "</select>" + checks(v.categories || [])}<div class="fields">${Object.entries(
     labels,
   )
-    .filter(([k]) => admin || k !== "denny")
+    .filter(([k]) => admin || !["denny", "feeNote"].includes(k))
     .map(
       ([k, t]) =>
         `<label>${t}<input name="${k}"  value="${esc(!admin && r.id && k === "comment" ? "" : v[k])}"></label>`,
@@ -493,20 +495,30 @@ function editor(r = {}, item) {
             if (!get(k).value && p[k] != null) get(k).value = p[k];
           }
           for (const el of f.querySelectorAll("[name=categories]"))
-            if (p.categories.includes(el.value)) el.checked = true;
+            if (p.categories?.includes(el.value)) el.checked = true;
 
           f.dispatchEvent(new Event("input"));
           evidence(results, p, partial);
         };
+        const existing = read(f);
+        const exact = candidates.filter((p) => sameLocation(existing, p));
         if (!candidates.length)
           results.textContent = "未查到資料，已保留原來內容。";
+        else if (exact.length)
+          apply({
+            ...chooseFields({}, exact).patch,
+            references: exact.flatMap((x) => x.references || []),
+          });
         else if (
           candidates.length === 1 &&
-          (!get("address").value ||
-            get("address").value === candidates[0].address)
+          (!existing.address ||
+            (existing.branch && candidates[0].branch === existing.branch) ||
+            !candidates[0].address)
         )
           apply(candidates[0]);
-        else
+        else {
+          const common = commonFields(candidates);
+          if (Object.keys(common).length) apply(common);
           for (const p of candidates) {
             const button = document.createElement("button");
             button.type = "button";
@@ -515,6 +527,7 @@ function editor(r = {}, item) {
             button.onclick = () => apply(p);
             results.append(button);
           }
+        }
       } catch {
         results.textContent = "暫時無法搜尋，已保留原來內容。";
       } finally {

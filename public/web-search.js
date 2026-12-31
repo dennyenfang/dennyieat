@@ -1,3 +1,4 @@
+import { street, sameLocation, key } from "./merge.js";
 import { norm, suggestion } from "./search.js";
 const tiers = ["官網", "社群", "Google Maps", "食記與公開資料"];
 export const patterns = [
@@ -59,11 +60,22 @@ function tier(host, title) {
   return 3;
 }
 const unique = (a) => [...new Set(a)];
-function prices(text, key) {
+export function prices(text, key) {
   const label = key === "cork" ? "開瓶費" : "洗杯費",
     unit = key === "cork" ? "瓶" : "杯";
   const values = [];
-  for (const line of text.split(/[\n。；;！]/)) {
+  text = text
+    .normalize("NFKC")
+    .replace(/【(開瓶費|洗杯費)(?:計算)?】\s*/g, "$1")
+    .replace(/酒具服務費|酒杯清潔費/g, "洗杯費")
+    .replace(/\/每([杯瓶])/g, "/$1");
+  for (const line of text
+    .split(/[\n。；;！]/)
+    .flatMap((part) =>
+      /開瓶費.*?,.*?洗杯費|洗杯費.*?,.*?開瓶費/.test(part)
+        ? part.split(/,(?=[^,]*(?:開瓶費|洗杯費))/)
+        : [part],
+    )) {
     if (
       !line.includes(label) ||
       /滿|抵|活動|優惠|限|低消|自備杯|另計|酒類|烈酒|葡萄酒|紅酒|白酒|威士忌|起跳|酌收.*起|啤酒|視情況|原價|以前|曾經|首瓶|第一|第二|[0-9]\s*[-~～至]\s*\d/.test(
@@ -83,7 +95,11 @@ function prices(text, key) {
       continue;
     if (
       new RegExp(
-        "(?<!不)(?:免收?|不收|無)" + label + "(?![?？])|" + label + "[:]?免費",
+        "(?<!不)(?:免(?:收取?)?|不收取?|無)" +
+          label +
+          "(?![?？])|" +
+          label +
+          "[:]?免費",
       ).test(s)
     )
       values.push(0);
@@ -126,13 +142,13 @@ function facts(page, name, branch) {
     host = new URL(url).hostname.replace(/^www\./, "");
   if (/(^|\.)openstreetmap\.org$|^exa\.ai$|^maps\.apple\.com$/.test(host))
     return;
-  const text = (title + "\n" + page.text)
+  const text = (title + "\n" + page.text + "\n" + (page.feeText || ""))
     .normalize("NFKC")
     .replaceAll("臺", "台");
-  const n = norm(name);
+  const n = key(name);
   if (
-    !norm(title).includes(n) ||
-    (branch && !norm(text).includes(norm(branch))) ||
+    !key(title).includes(n) ||
+    (branch && !key(text).includes(key(branch)) && !page.matchedBranch) ||
     /懶人包|必吃\d+家|精選\d+|美食地圖/.test(title)
   )
     return;
@@ -145,7 +161,8 @@ function facts(page, name, branch) {
       ),
     ].map((m) => m[0].replace(/\s/g, "")),
   );
-  if (addresses.length > 1) return;
+  const distinct = unique(addresses.map(street));
+  const ambiguous = distinct.length > 1;
   const phones = unique(
     [
       ...text.matchAll(
@@ -177,16 +194,16 @@ function facts(page, name, branch) {
     host,
     url,
     textArea: text.match(/[一-龥]{2}[縣市][一-龥]{2}[區鄉鎮市]/)?.[0],
-    address: addresses[0],
-    phone: phones.length === 1 ? phones[0] : undefined,
+    address: page.address || (ambiguous ? undefined : addresses[0]),
+    phone: page.phone || (phones.length === 1 ? phones[0] : undefined),
     hours:
       hours[0] ||
       (rank === 2
         ? text.match(/\b\d{1,2}:\d{2}\s*[-–~至]\s*\d{1,2}:\d{2}/)?.[0]
         : undefined),
     rest,
-    cork: prices(text, "cork"),
-    glass: prices(text, "glass"),
+    cork: ambiguous ? [] : prices(text, "cork"),
+    glass: ambiguous ? [] : prices(text, "glass"),
     booking: /^https:\/\/(?:inline\.app|www\.opentable\.com\.tw)\//.test(
       page.booking,
     )
@@ -200,13 +217,36 @@ function facts(page, name, branch) {
   };
 }
 export function combine(name, branch, pages) {
-  const docs = Array.from(new Map(pages.map((p) => [p.url, p])).values())
+  const byUrl = new Map();
+  for (const page of pages) {
+    const old = byUrl.get(page.url);
+    if (!old) {
+      byUrl.set(page.url, page);
+      continue;
+    }
+    byUrl.set(page.url, {
+      ...old,
+      ...Object.fromEntries(
+        Object.entries(page).filter(([, v]) => v != null && v !== ""),
+      ),
+      text: unique([old.text, page.text].filter(Boolean)).join("\n"),
+    });
+  }
+  const docs = Array.from(byUrl.values())
     .map((p) => facts(p, name, branch))
     .filter(Boolean)
     .sort(
       (a, b) => (a.rank === 2 ? -1 : a.rank) - (b.rank === 2 ? -1 : b.rank),
     );
-  const addresses = unique(docs.map((d) => d.address).filter(Boolean));
+  const addresses = [];
+  for (const d of docs) {
+    if (!d.address) continue;
+    const prior = docs.find(
+      (x) => addresses.includes(x.address) && sameLocation(x, d),
+    );
+    if (prior) d.address = prior.address;
+    else addresses.push(d.address);
+  }
   if (!addresses.length && docs.length) addresses.push("");
   return addresses
     .slice(0, 8)

@@ -1,3 +1,4 @@
+import { street, sameLocation } from "./merge.js";
 import { confirmInline } from "./confirm.js";
 export const norm = (s) =>
   String(s || "")
@@ -23,7 +24,16 @@ export async function lookup(name, branch = "") {
       schedule: p.hours,
       kind: p.categories,
       booking: p.booking,
-      text: [p.address, p.phone, p.intro, branch].join("\n"),
+      address: p.address,
+      phone: p.phone,
+      text: [
+        p.address,
+        p.phone,
+        p.intro,
+        branch,
+        p.cork != null ? "開瓶費每瓶" + p.cork + "元" : "",
+        p.glass != null ? "洗杯費每杯" + p.glass + "元" : "",
+      ].join("\n"),
     })),
   );
   return { ...result, candidates: combine(name, branch, [...more, ...pages]) };
@@ -276,11 +286,7 @@ export function setupSearch(f, rows, admin) {
       );
       if (stored.length === 1) {
         const r = stored[0];
-        const samePlace = found.find(
-          (p) =>
-            (r.address && norm(r.address) === norm(p.address)) ||
-            (r.phone && norm(r.phone) === norm(p.phone)),
-        );
+        const samePlace = found.find((p) => sameLocation(r, p));
         if (!found.length) found.push({ ...r, references: [] });
         if (samePlace)
           for (const k of [
@@ -297,9 +303,9 @@ export function setupSearch(f, rows, admin) {
             if (samePlace[k] == null || samePlace[k] === "")
               samePlace[k] = r[k];
       }
-      const addr = same ? norm(field("address").value) : "";
+      const addr = same ? street(field("address").value) : "";
       const matched = addr
-        ? found.filter((p) => norm(p.address) === addr)
+        ? found.filter((p) => street(p.address) === addr)
         : found;
       if (matched.length === 1 && (!f.dataset.filled || same)) {
         await choose(matched[0]);

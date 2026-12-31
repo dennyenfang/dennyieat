@@ -24,7 +24,7 @@ function validNick(nick) {
 function clean(x, admin) {
   const o = {};
   for (const k of (admin
-    ? "name branch city district address intro phone hours booking map source denny comment lat lng"
+    ? "name branch city district address intro phone hours booking map source denny comment lat lng feeNote"
     : "name branch city district address intro phone hours booking map nick comment type target lat lng"
   ).split(" ")) {
     o[k] = String(x[k] ?? "").trim();
@@ -70,6 +70,8 @@ export default {
       if (old) {
         const prior = JSON.parse(old.data);
         data.photo = prior.photo;
+        if (!Object.hasOwn(b, "feeNote") && prior.feeNote)
+          data.feeNote = prior.feeNote;
         if (!Object.hasOwn(b, "branches"))
           data.branches = otherBranches(data.branch, prior.branches);
       }

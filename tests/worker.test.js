@@ -636,3 +636,49 @@ test("開瓶費與洗杯費需分辨單位和條件", () => {
   assert.equal(result("洗杯費每桌100元").glass, null);
   assert.equal(result("免洗杯費").glass, 0);
 });
+
+import { chooseFields, commonFields, sameLocation } from "../public/merge.js";
+import { prices } from "../public/web-search.js";
+test("分店獨立比對，地址有差異也能逐欄補缺", () => {
+  const a = {
+    address: "台北市信義區忠孝東路五段8號B2",
+    phone: "02-22223333",
+    cork: 0,
+  };
+  const b = { address: "臺北市信義區忠孝東路5段8號2樓", glass: 50, cork: 300 };
+  assert.ok(sameLocation(a, b));
+  assert.equal(
+    sameLocation({ ...a, branch: "甲店" }, { ...b, branch: "乙店" }),
+    false,
+  );
+  const c = {
+    ...a,
+    address: "台北市信義區忠孝東路五段10號",
+    hours: "每日中午",
+  };
+  assert.ok(sameLocation(a, c));
+  assert.deepEqual(chooseFields(a, [b, c]).patch, {
+    glass: 50,
+    hours: c.hours,
+  });
+  assert.deepEqual(commonFields([a, c]), { phone: a.phone, cork: 0 });
+});
+test("同一句的兩種酒費各自判斷", () => {
+  assert.deepEqual(prices("不收取開瓶費，紅酒杯洗杯費每杯50元", "cork"), [0]);
+  assert.deepEqual(prices("滿千免開瓶費，洗杯費每杯50元", "glass"), [50]);
+  assert.deepEqual(prices("滿千免開瓶費，洗杯費每杯50元", "cork"), []);
+});
+
+test("相同網址的兩段摘要都保留", () => {
+  const [item] = combine(
+    "酒館",
+    "",
+    ["免開瓶費", "洗杯費每杯50元"].map((text) => ({
+      title: "酒館 官網",
+      url: "https://example.com",
+      text,
+    })),
+  );
+  assert.equal(item.cork, 0);
+  assert.equal(item.glass, 50);
+});

@@ -26,6 +26,11 @@ export function foodPages(html, name) {
           title: title || o.name,
           url,
           unmatched: !title,
+          address: o.address,
+          phone: o.phone,
+          feeText: [o.aiLong, o.primaryCheckin?.description]
+            .filter(Boolean)
+            .join("\n"),
           text: [o.address, o.phone, ...(o.categories || []), o.aiShort].join(
             "\n",
           ),
@@ -57,6 +62,7 @@ export function cardPage(html, url) {
       return [
         {
           title: d.name,
+          address: a.addressLocality + a.addressRegion + a.streetAddress,
           url,
           text: [
             a.addressLocality + a.addressRegion + a.streetAddress,
