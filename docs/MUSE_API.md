@@ -30,6 +30,8 @@ requestId 使用 8 到 100 個英數字、底線或連字號。重送相同送�
 
 刪除會移除品牌及全部分店標籤，保留異動歷程和送審紀錄。要暫時隱藏請選下架，要移除個別分店請編輯標籤。
 
-## 手機推薦 1.3.0
+## 手機推薦 1.4.0
 
-POST /api/draft 只需傳入 {"name":"鼎泰豐"}。單店查詢回傳公開圖資候選 candidates（最多六筆）及推薦連結，查無結果仍可用 reviewUrl 開啟草稿。多店依序在網頁搜尋。請勿要求補填資料或將案件視為已送出。通關後才能比對站內資料，朋友點送審，管理者確認發布。更新 public/places 後執行 node scripts/place-pages.mjs 重建頁面索引。
+POST /api/draft 只需 name。Muse 先搜尋官網及官方社群、Google Maps，再比對食尚玩家、愛食記與部落格。可傳入 phone、hours、city、district、address、booking、intro、categories、branch、branches、cork 和 glass。Google Maps 同店資料在有差異時優先，費用分別依每瓶及每杯計算，無資料時省略，免費才傳 0。
+
+Worker 查詢公開餐廳頁，回傳 candidates、references、partial 與 reviewUrl。若來源限制請求，仍可開啟連結使用瀏覽器補查。網頁只送公開的店名與分店到搜尋服務，個人暱稱和通關碼不會傳出。送審和發布仍需確認。

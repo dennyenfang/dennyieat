@@ -2,7 +2,11 @@ export function addImport(form, admin) {
   if (location.hash.startsWith("#muse?")) {
     const params = new URLSearchParams(location.hash.slice(6));
     form.dataset.museDraft = "1";
-    form.dataset.place = params.get("place") || "";
+    if (params.get("autoHours") === "1")
+      form.dataset.autoHours = params.get("hours") || "";
+    const tags = (params.get("categories") || "").split("、");
+    for (const el of form.querySelectorAll("[name=categories]"))
+      el.checked = tags.includes(el.value);
     const source =
       params.get("source") === "推薦餐廳" ? "友善推薦" : params.get("source");
     if (["丹尼親訪", "友善推薦"].includes(source)) {
@@ -25,6 +29,12 @@ export function addImport(form, admin) {
       "branch",
       "branches",
       "address",
+      "hours",
+      "phone",
+      "booking",
+      "intro",
+      "city",
+      "district",
       "cork",
       "glass",
     ]) {
@@ -39,7 +49,7 @@ export function addImport(form, admin) {
     }
     const notice = document.createElement("p");
     notice.textContent = admin
-      ? "已帶入 Muse 草稿。請核對分店與費用，確認後直接發布。"
+      ? "已帶入 Muse 草稿，確認後即可發布。"
       : "已帶入 Muse 草稿，請確認推薦資料與暱稱後送審。";
     form.before(notice);
     history.replaceState(null, "", location.pathname);

@@ -330,6 +330,13 @@ export default {
             ![
               "name",
               "address",
+              "phone",
+              "city",
+              "district",
+              "booking",
+              "intro",
+              "hours",
+              "categories",
               "branch",
               "branches",
               "glass",
@@ -340,6 +347,16 @@ export default {
       )
         return fail("僅接受公開店家欄位", 400);
       for (const [k, v] of Object.entries(b)) {
+        if (k === "categories") {
+          if (!Array.isArray(v) || !v.every((x) => cats.includes(x)))
+            return fail("請確認類別", 400);
+          params.set(k, cats.filter((x) => v.includes(x)).join("、"));
+          continue;
+        }
+        if (k === "booking" && v && !/^https:\/\//i.test(v))
+          return fail("請確認訂位網址", 400);
+        if (k === "intro" && Array.from(String(v)).length > 50)
+          return fail("介紹最多 50 字", 400);
         if (k === "source" && !sources.includes(v))
           return fail("請確認來源", 400);
         if (k === "glass" || k === "cork") {
@@ -367,19 +384,45 @@ export default {
       params.set("name", names[0]);
       for (const next of names.slice(1)) params.append("next", next);
       if (names.length > 1 && !b.source) params.set("source", "友善推薦");
-      const choices =
+      const { items, partial } =
         names.length === 1
-          ? await candidates(e.ASSETS, u.origin, params).catch(() => [])
-          : [];
-      const unique = choices.filter((x) => x.exact);
+          ? await candidates(params, e.SEARCH_WEB).catch(() => ({
+              items: [],
+              partial: true,
+            }))
+          : { items: [], partial: false };
+      const base = "https://dennyieat.iproom.com/recommend#muse?";
+      const choices = items.map((item) => {
+        const draft = new URLSearchParams(params);
+        for (const k of [
+          "address",
+          "branch",
+          "phone",
+          "hours",
+          "city",
+          "district",
+          "booking",
+          "intro",
+          "categories",
+          "glass",
+          "cork",
+        ]) {
+          const value = Array.isArray(item[k]) ? item[k].join("、") : item[k];
+          if (value != null && value !== "" && !draft.has(k))
+            draft.set(k, value);
+        }
+        if (!b.hours && item.hours) draft.set("autoHours", "1");
+        return { ...item, reviewUrl: base + draft };
+      });
       return json({
-        candidates: choices.map(({ exact, ...item }) => item),
+        candidates: choices,
+        partial,
         attribution:
-          "© OpenStreetMap 貢獻者 https://www.openstreetmap.org/copyright",
+          "官網、官方社群、Google Maps 公開索引、食尚玩家、愛食記及食記。請以各筆來源連結為準。",
         reviewUrl:
-          unique.length === 1 && !b.address
-            ? unique[0].reviewUrl
-            : "https://dennyieat.iproom.com/recommend#muse?" + params,
+          choices.length === 1 && !b.address
+            ? choices[0].reviewUrl
+            : base + params,
       });
     }
     const generation = (role) =>

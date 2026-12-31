@@ -5,52 +5,53 @@ export const norm = (s) =>
     .toLowerCase()
     .replaceAll("臺", "台")
     .replace(/[\s·・()（）-]/g, "");
-let index;
-const parts = new Map();
-async function load(key) {
-  const res = await fetch("/places/" + key + ".json");
-  if (!res.ok) throw Error();
-  return res.json();
-}
-export async function lookup(name) {
-  const q = norm(name);
-  if (!q) return [];
-  index ??= await load("index");
-  const hits = [];
-  index.forEach(([title, alias, branch], i) => {
-    const a = norm(title),
-      b = norm(alias),
-      c = a + norm(branch);
-    const rank =
-      a === q || c === q
-        ? 0
-        : a.startsWith(q)
-          ? 1
-          : c.includes(q) || b === q
-            ? 2
-            : b.includes(q)
-              ? 3
-              : a.length >= 2 && q.startsWith(a)
-                ? 4
-                : 5;
-    if (rank < 5) hits.push({ i, rank, len: a.length });
+export async function lookup(name, branch = "") {
+  const { webLookup, combine } = await import("./web-search.js");
+  const pages = await webLookup(name, branch);
+  const response = await fetch("/api/draft", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name, ...(branch ? { branch } : {}) }),
   });
-  hits.sort((a, b) => a.rank - b.rank || a.len - b.len);
-  const top = hits.slice(0, 40);
-  const pages = [...new Set(top.map((x) => Math.floor(x.i / 1000)))];
-  await Promise.all(
-    pages.map(async (k) => {
-      if (!parts.has(k)) parts.set(k, await load(k));
-    }),
+  if (!response.ok)
+    return { partial: true, candidates: combine(name, branch, pages) };
+  const result = await response.json();
+  const more = result.candidates.flatMap((p) =>
+    p.references.map((ref) => ({
+      title: name + " " + branch,
+      url: ref.url,
+      schedule: p.hours,
+      kind: p.categories,
+      booking: p.booking,
+      text: [p.address, p.phone, p.intro, branch].join("\n"),
+    })),
   );
-  const results = top.map(({ i }) => parts.get(Math.floor(i / 1000))[i % 1000]);
-  return results
-    .sort(
-      (a, b) =>
-        Number(norm(b.name + b.branch + b.address).includes(q)) -
-        Number(norm(a.name + a.branch + a.address).includes(q)),
-    )
-    .slice(0, 15);
+  return { ...result, candidates: combine(name, branch, [...more, ...pages]) };
+}
+export function evidence(box, p, partial) {
+  box.replaceChildren();
+  const summary = document.createElement("p");
+  summary.textContent = [
+    "開瓶費 " + (p.cork == null ? "未查到" : p.cork + " 元／瓶"),
+    "洗杯費 " + (p.glass == null ? "未查到" : p.glass + " 元／杯"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (!p.references?.length) return;
+  const links = document.createElement("details");
+  const title = document.createElement("summary");
+  title.textContent = "查看搜尋來源（" + p.references.length + "）";
+  links.append(title, summary);
+  box.append(links);
+  for (const ref of p.references || []) {
+    if (!ref.url.startsWith("https://")) continue;
+    const a = document.createElement("a");
+    a.href = ref.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = ref.label + " · " + new URL(ref.url).hostname;
+    links.append(a, document.createElement("br"));
+  }
 }
 export function suggestion(p) {
   const tags = new Set(p.categories || []);
@@ -113,7 +114,7 @@ export function setupSearch(f, rows, admin) {
   const area = document.createElement("section");
   area.className = "lookup";
   area.innerHTML =
-    '<form><label>餐廳或店名<input required maxlength="120" placeholder="例如：鼎泰豐" enterkeyhint="search"></label><button class="primary">搜尋店家</button></form><div role="status"></div><div class="choices"></div><small>資料來源 © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap 貢獻者</a> · <a href="https://data.gov.tw/dataset/7441" target="_blank">內政部國土測繪中心</a></small> <button type="button" class="manual">手動填寫</button>';
+    '<form><label>餐廳或店名<input required maxlength="120" placeholder="例如：鼎泰豐" enterkeyhint="search"></label><button class="primary">搜尋店家</button></form><div role="status"></div><div class="choices"></div><small>依序查官網、官方粉專、Google Maps 公開索引、食尚玩家、愛食記與食記。資料不同時優先採用同店 Google Maps。</small> <button type="button" class="manual">手動填寫</button>';
   f.before(area);
   const input = area.querySelector("input"),
     status = area.querySelector("[role=status]"),
@@ -121,7 +122,8 @@ export function setupSearch(f, rows, admin) {
   input.value = field("name").value;
   f.hidden = !input.value;
   let serial = 0,
-    timer;
+    timer,
+    partial = false;
   const open = () => {
     f.hidden = false;
     if (!f.dataset.selectedName) f.dataset.selectedName = input.value.trim();
@@ -130,11 +132,11 @@ export function setupSearch(f, rows, admin) {
   };
   async function choose(p, anchor) {
     if (
-      f.dataset.osm &&
-      f.dataset.osm !== p.osm &&
+      f.dataset.filled &&
+      anchor &&
       !(await confirmInline(
         anchor,
-        "更換候選店家會替換地址、電話、位置及營業時間，請重新核對費用。",
+        "更換候選店家會替換地址、電話、位置及營業時間和費用。",
         "確認更換",
         f,
       ))
@@ -156,37 +158,26 @@ export function setupSearch(f, rows, admin) {
     ]) {
       const el = field(k);
       if (!el) continue;
-      if (k !== "name" && !f.dataset.osm && el.value) continue;
+      if (
+        k !== "name" &&
+        el.value &&
+        !anchor &&
+        !(k === "hours" && el.value === f.dataset.autoHours && data.hours)
+      )
+        continue;
       el.value = data[k] ?? "";
     }
-    f.place = { lat: p.lat, lng: p.lng, address: data.address };
+    f.dataset.filled = "1";
+    delete f.dataset.autoHours;
     f.dataset.selectedName = p.name;
     f.dataset.osm = p.osm || "";
     for (const el of f.querySelectorAll("[name=categories]"))
-      el.checked = data.categories.includes(el.value);
+      el.checked =
+        data.categories.includes(el.value) || (!anchor && el.checked);
     open();
-    status.textContent =
-      "已帶入店家資料，請核對分店、開瓶費及洗杯費。查不到的欄位已留白。";
+    status.textContent = "已自動帶入店家資料。";
     choices.replaceChildren();
-    if (!p.osm) return;
-    const link = document.createElement("a");
-    link.href =
-      "https://www.openstreetmap.org/" +
-      { n: "node", w: "way", r: "relation" }[p.osm[0]] +
-      "/" +
-      p.osm.slice(1);
-    link.target = "_blank";
-    link.textContent = "查看地圖原始資料";
-    const summary = document.createElement("p");
-    summary.textContent = [
-      p.name,
-      p.branch,
-      data.address || data.city + data.district,
-      p.phone,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    choices.append(summary, link);
+    evidence(choices, p, partial);
   }
   async function search() {
     clearTimeout(timer);
@@ -195,6 +186,27 @@ export function setupSearch(f, rows, admin) {
     choices.replaceChildren();
     status.textContent = "";
     if (!norm(q)) return;
+    if (field("name").value && norm(field("name").value) !== norm(q)) {
+      for (const k of [
+        "branch",
+        "branches",
+        "address",
+        "city",
+        "district",
+        "intro",
+        "phone",
+        "booking",
+        "hours",
+        "glass",
+        "cork",
+      ])
+        field(k).value = "";
+      for (const el of f.querySelectorAll("[name=categories]"))
+        el.checked = false;
+      field("name").value = q;
+      delete f.dataset.filled;
+      delete f.dataset.osm;
+    }
     if (admin && q.includes("、")) {
       const names = [
         ...new Set(
@@ -249,63 +261,56 @@ export function setupSearch(f, rows, admin) {
         (admin ? "編輯" : "補充或回報");
       choices.append(a);
     }
-    status.textContent = "搜尋中…";
+    status.textContent = "正在查詢店家、營業時間及兩項酒類費用…";
     try {
-      const selected = /^(\d{1,5})-([nwr]\d+)$/.exec(f.dataset.place || "");
-      delete f.dataset.place;
-      if (selected) {
-        const i = Number(selected[1]);
-        const page = await load(Math.floor(i / 1000)).catch(() => []);
-        if (id !== serial) return;
-        const p = page[i % 1000];
-        if (
-          p?.osm === selected[2] &&
-          norm(p.name + p.branch).startsWith(norm(q))
-        ) {
-          await choose(p);
-          return;
-        }
-      }
-      if (f.dataset.museDraft && norm(q) === norm(field("name").value)) {
-        const exact = known.filter(
-          (r) =>
-            [r.name, r.name + r.branch].some((n) => norm(n) === norm(q)) &&
-            (!field("branch").value ||
-              norm(field("branch").value) === norm(r.branch)) &&
-            (!field("address").value ||
-              norm(field("address").value) === norm(r.address)),
-        );
-        if (exact.length === 1) {
-          await choose(exact[0]);
-          status.textContent =
-            "這家店已收錄，已帶入原有資料。可直接確認或補充資訊。";
-          return;
-        }
-      }
-      const found = await lookup(q);
+      const same = norm(q) === norm(field("name").value);
+      const result = await lookup(q, same ? field("branch").value : "");
       if (id !== serial) return;
-      if (known.length)
-        status.textContent = "請先核對已收錄的品牌。其他分店請選擇補充。";
-      else if (
-        found.length === 1 &&
-        (!f.dataset.museDraft ||
-          [found[0].name, found[0].name + found[0].branch].some(
-            (n) => norm(n) === norm(q),
-          )) &&
-        !f.dataset.osm &&
-        (!field("branch").value ||
-          norm(found[0].branch + found[0].name).includes(
-            norm(field("branch").value),
-          )) &&
-        (!field("name").value || norm(q) === norm(field("name").value))
-      ) {
-        choose(found[0]);
+      partial = result.partial;
+      const found = result.candidates;
+      const stored = known.filter(
+        (r) =>
+          [r.name, r.name + r.branch].some((s) => norm(s) === norm(q)) &&
+          (!field("branch").value ||
+            norm(field("branch").value) === norm(r.branch)),
+      );
+      if (stored.length === 1) {
+        const r = stored[0];
+        const samePlace = found.find(
+          (p) =>
+            (r.address && norm(r.address) === norm(p.address)) ||
+            (r.phone && norm(r.phone) === norm(p.phone)),
+        );
+        if (!found.length) found.push({ ...r, references: [] });
+        if (samePlace)
+          for (const k of [
+            "phone",
+            "cork",
+            "glass",
+            "hours",
+            "booking",
+            "intro",
+            "branch",
+            "city",
+            "district",
+          ])
+            if (samePlace[k] == null || samePlace[k] === "")
+              samePlace[k] = r[k];
+      }
+      const addr = same ? norm(field("address").value) : "";
+      const matched = addr
+        ? found.filter((p) => norm(p.address) === addr)
+        : found;
+      if (matched.length === 1 && (!f.dataset.filled || same)) {
+        await choose(matched[0]);
         return;
-      } else
-        status.textContent = found.length
-          ? "請選擇正確的店家與分店。"
-          : "找不到相符店家，已保留店名，可直接送出。";
-      if (!found.length && !known.length) open();
+      }
+      if (!found.length) {
+        status.textContent = partial
+          ? "部分來源暫時無法查詢，保留店名即可送出。"
+          : "尚無相符資料，保留店名即可送出。";
+        open();
+      } else status.textContent = "請點選正確的分店，或只用店名送出。";
       for (const p of found) {
         const el = document.createElement("button");
         el.type = "button";
@@ -336,14 +341,14 @@ export function setupSearch(f, rows, admin) {
     clearTimeout(timer);
     choices.replaceChildren();
     status.textContent = "";
-    if (norm(input.value).length >= 2) timer = setTimeout(search, 600);
+    if (norm(input.value).length >= 2) timer = setTimeout(search, 1400);
   };
   area.querySelector(".manual").onclick = () => {
     serial++;
     clearTimeout(timer);
     open();
     choices.replaceChildren();
-    status.textContent = "請核對下方資料。";
+    status.textContent = "可直接編輯下方資料。";
   };
   f.addEventListener("input", () => {
     if (!input.value && field("name").value) {

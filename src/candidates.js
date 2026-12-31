@@ -1,69 +1,35 @@
-import pages from "./place-pages.js";
-import { suggestion, norm } from "../public/search.js";
-
-// Public directory only. Keep signed-in restaurant details out of shareable URLs.
-export async function candidates(assets, origin, params) {
-  if (!assets) return [];
+import { combine, patterns } from "../public/web-search.js";
+import { directories } from "./directory.js";
+export async function candidates(params, provider) {
   const name = params.get("name"),
     branch = params.get("branch") || "";
-  const q = norm(name),
-    b = norm(branch);
-  if (!q) return [];
-  const prefix = name.slice(0, 2);
-  const matches = [];
-  const indexes = pages
-    .map(([start, end], i) =>
-      end >= prefix && start <= prefix + "\uffff" ? i : -1,
-    )
-    .filter((i) => i >= 0)
-    .slice(0, 3);
-  await Promise.all(
-    indexes.map(async (page) => {
-      const res = await assets.fetch(
-        new URL("/places/" + page + ".json", origin).href,
-      );
-      if (!res.ok) return;
-      const rows = await res.json();
-      rows.forEach((p, i) => {
-        if (!p.osm || !p.name.startsWith(prefix)) return;
-        const n = norm(p.name),
-          full = n + norm(p.branch);
-        if (
-          !(n === q || full === q || full.startsWith(q)) ||
-          (b && !full.includes(b))
-        )
-          return;
-        const {
-          name,
-          branch = "",
-          city,
-          district,
-          address,
-          categories,
-          phone = "",
-          hours = "",
-        } = suggestion(p);
-        const url = new URLSearchParams(params);
-        url.set("place", page * 1000 + i + "-" + p.osm);
-        matches.push({
-          name,
-          branch,
-          city,
-          district,
-          address,
-          categories,
-          phone,
-          hours,
-          reviewUrl: "https://dennyieat.iproom.com/recommend#muse?" + url,
-          exact: n === q || full === q,
-        });
-      });
-    }),
-  );
-  return matches
-    .sort(
-      (a, b) =>
-        Number(b.exact) - Number(a.exact) || a.name.length - b.name.length,
-    )
-    .slice(0, 6);
+  const query = [name, branch].filter(Boolean).join(" ");
+  const cache = globalThis.caches?.default;
+  const key =
+    "https://dennyieat.iproom.com/_search/v6/" +
+    encodeURIComponent(JSON.stringify([name, branch]));
+  const hit = await cache?.match(key);
+  if (hit) return hit.json();
+  let pages = [],
+    partial = false;
+  if (provider) {
+    for (const pattern of patterns)
+      pages.push(...(await provider(query + " " + pattern)));
+  } else {
+    const data = await directories(name, branch);
+    partial = data.some((x) => x.status === "rejected");
+    pages = data.flatMap((x) => x.value || []);
+  }
+  const items = combine(name, branch, pages);
+  const output = { items, partial };
+  if (items.length)
+    await cache
+      ?.put(
+        key,
+        Response.json(output, {
+          headers: { "cache-control": "public,max-age=3600" },
+        }),
+      )
+      .catch(() => {});
+  return output;
 }

@@ -33,6 +33,7 @@ function fixture() {
         }
       },
     },
+    SEARCH_WEB: async () => [],
     PASSCODE: crypto.randomUUID(),
     ADMIN_USER: "test",
     ADMIN_PASSWORD: crypto.randomUUID(),
@@ -487,10 +488,14 @@ test("Muse 逐件審核、合併、隱私與重送", async () => {
 
 test("Muse 只傳店名即可搜尋，分店各有連結，查無資料仍可推薦", async () => {
   const { env, call, db } = fixture();
-  env.ASSETS = {
-    fetch: (url) =>
-      new Response(readFileSync("public" + new URL(url).pathname)),
-  };
+  env.SEARCH_WEB = async () =>
+    ["臺北市大安區信義路二段194號", "新竹市東區西大路323號"].map(
+      (address, i) => ({
+        title: "鼎泰豐" + (i ? "新竹店" : "信義店"),
+        text: address,
+        url: "https://example.org/" + i,
+      }),
+    );
   const result = await (await call("draft", { name: "鼎泰豐" })).json();
   assert.ok(result.candidates.length > 1);
   assert.ok(
@@ -502,7 +507,7 @@ test("Muse 只傳店名即可搜尋，分店各有連結，查無資料仍可推
   );
   assert.ok(!result.reviewUrl.includes("place="));
   const single = await (await call("draft", { name: "鼎泰豐新竹店" })).json();
-  assert.ok(single.reviewUrl.includes("place="));
+  assert.ok(single.reviewUrl.includes("address="));
   const missing = await (
     await call("draft", { name: "測試餐廳987654321" })
   ).json();
@@ -523,4 +528,111 @@ test("朋友通關與送審均需暱稱，空白或過長不能送件", async ()
     );
   }
   assert.equal(db.prepare("select count(*) n from submissions").get().n, 0);
+});
+
+test("Google Maps 優先、費用分開、略過條件價與他店", async () => {
+  const { env, call } = fixture();
+  const queries = [];
+  env.SEARCH_WEB = async (q) => {
+    queries.push(q);
+    return [
+      {
+        title: "星光牛排 官網",
+        text: "台北市中山區林森路1號 營業時間 12:00-19:00\n開瓶費每瓶300元。洗杯費每杯50元",
+        url: "https://example.com/",
+      },
+      {
+        title: "星光牛排 - Google Maps",
+        text: "臺北市中山區林森路1號 營業時間 11:00-21:00\n免開瓶費。消費滿千免洗杯費",
+        url: "https://www.google.com/maps/place/example",
+      },
+      {
+        title: "星光牛排 食記",
+        text: "台北市中山區林森路1號 營業時間 10:00-18:00",
+        url: "https://ifoodie.tw/a",
+      },
+      { title: "別家火鍋", text: "免洗杯費", url: "https://other.com/" },
+    ];
+  };
+  const d = await (await call("draft", { name: "星光牛排" })).json();
+  assert.equal(d.candidates.length, 1);
+  const x = d.candidates[0];
+  assert.equal(x.cork, 0);
+  assert.equal(x.glass, 50);
+  assert.equal(x.hours, "11:00-21:00");
+  assert.ok(queries.some((q) => q.includes("愛食記")));
+  assert.ok(queries.some((q) => q.includes("食尚玩家")));
+  assert.equal(
+    new URLSearchParams(new URL(d.reviewUrl).hash.slice(6)).get("glass"),
+    "50",
+  );
+  const extra = await call("draft", {
+    name: "新店",
+    hours: "每日 11:00-19:00",
+    phone: "0223456789",
+    categories: ["餐廳"],
+  });
+  assert.equal(extra.status, 200);
+});
+
+import { cardPage, foodPages } from "../src/directory.js";
+import { combine } from "../public/web-search.js";
+test("食尚玩家、愛食記依地址合併，保留週末不同時段，無酒類資訊不推測", () => {
+  const name = "測試餐館",
+    address = "新北市金山區環金路466號";
+  const schedule = "週一至週五 11:00-21:00、週末 11:00-20:00";
+  const cards = cardPage(
+    '<script type="application/ld+json">' +
+      JSON.stringify({
+        name,
+        address: {
+          addressLocality: "新北市",
+          addressRegion: "金山區",
+          streetAddress: "環金路466號",
+        },
+        openingHoursSpecification: { description: schedule },
+      }) +
+      "</script>",
+    "https://supertaste.tvbs.com.tw/infocard/1",
+  );
+  const food = foodPages(
+    '<script id="__NEXT_DATA__">' +
+      JSON.stringify({
+        props: {
+          initialState: {
+            items: [
+              {
+                name,
+                address,
+                id: "a".repeat(24),
+                phone: "0223456789",
+                openingHoursList: ["星期一 11:00-21:00"],
+              },
+            ],
+          },
+        },
+      }) +
+      "</script>",
+    name,
+  );
+  const [r] = combine(name, "", [...cards, ...food]);
+  assert.equal(r.hours, schedule);
+  assert.equal(r.phone, "0223456789");
+  assert.deepEqual(
+    r.references.map((x) => x.label),
+    ["食尚玩家", "愛食記"],
+  );
+  assert.equal(r.glass, null);
+  assert.equal(r.cork, null);
+});
+test("開瓶費與洗杯費需分辨單位和條件", () => {
+  const result = (text) =>
+    combine("酒館", "", [
+      { title: "酒館 官網", url: "https://example.com", text },
+    ])[0];
+  assert.equal(result("開瓶費每瓶1,000元").cork, 1000);
+  assert.equal(result("每杯收取50元洗杯費").glass, 50);
+  assert.equal(result("消費滿千免開瓶費").cork, null);
+  assert.equal(result("洗杯費每桌100元").glass, null);
+  assert.equal(result("免洗杯費").glass, 0);
 });

@@ -1,6 +1,6 @@
 import { confirmInline } from "./confirm.js";
 import { branchTags, otherBranches } from "./shared.js";
-import { setupSearch } from "./search.js";
+import { setupSearch, lookup, evidence } from "./search.js";
 import { cats, fees, feeLabels, sources } from "/shared.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -484,6 +484,65 @@ function editor(r = {}, item) {
   if (!r.id && !item) {
     addImport(f, admin);
     setupSearch(f, rows, admin);
+  } else {
+    const refresh = document.createElement("button"),
+      results = document.createElement("div");
+    refresh.type = "button";
+    refresh.textContent = "搜尋並補齊空白欄位";
+    f.before(refresh, results);
+    refresh.onclick = async () => {
+      refresh.disabled = true;
+      results.textContent = "查詢營業時間、開瓶費與洗杯費中…";
+      try {
+        const get = (k) => f.elements.namedItem(k);
+        const { candidates, partial } = await lookup(
+          get("name").value,
+          get("branch").value,
+        );
+        results.replaceChildren();
+        const apply = (p) => {
+          for (const k of [
+            "address",
+            "city",
+            "district",
+            "intro",
+            "phone",
+            "booking",
+            "hours",
+            "cork",
+            "glass",
+          ]) {
+            if (!get(k).value && p[k] != null) get(k).value = p[k];
+          }
+          for (const el of f.querySelectorAll("[name=categories]"))
+            if (p.categories.includes(el.value)) el.checked = true;
+
+          f.dispatchEvent(new Event("input"));
+          evidence(results, p, partial);
+        };
+        if (!candidates.length)
+          results.textContent = "未查到資料，已保留原來內容。";
+        else if (
+          candidates.length === 1 &&
+          (!get("address").value ||
+            get("address").value === candidates[0].address)
+        )
+          apply(candidates[0]);
+        else
+          for (const p of candidates) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent =
+              "使用 " + [p.name, p.branch, p.address, p.phone].join(" ");
+            button.onclick = () => apply(p);
+            results.append(button);
+          }
+      } catch {
+        results.textContent = "暫時無法搜尋，已保留原來內容。";
+      } finally {
+        refresh.disabled = false;
+      }
+    };
   }
   if (!admin && !r.id && !item) {
     box
